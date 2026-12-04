@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">The Small Driver</string>
+    <string name="driver_channel">Driver status</string>
+    <string name="driver_working">You’re on duty</string>
+    <string name="driver_at_store">You’re at the store</string>
+    <string name="driver_on_break">You’re on a break</string>
+    <string name="driver_location_unavailable">Your location is unavailable</string>
+    <string name="driver_alert_channel">New orders</string>
+    <string name="driver_alert_one">New order #%1$s</string>
+    <string name="driver_alert_accept">Accept</string>
+    <string name="driver_alert_open">Open</string>
+    <string name="driver_alert_details">%1$s · %2$s</string>
+    <string name="driver_alert_no_address">No address. Ask the store.</string>
+    <string name="driver_alert_cash">Cash %1$s</string>
+    <string name="driver_alert_card">Card %1$s</string>
+    <string name="driver_alert_paid">Paid</string>
+    <string name="driver_alert_unknown_payment">Ask the store</string>
+    <plurals name="driver_alert_many">
+        <item quantity="other">%1$d new orders</item>
+    </plurals>
+</resources>

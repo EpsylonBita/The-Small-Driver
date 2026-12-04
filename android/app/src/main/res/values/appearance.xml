@@ -1,0 +1,5 @@
+<resources>
+    <color name="driver_window_background">#f3f2ee</color>
+    <bool name="driver_light_system_bars">true</bool>
+    <color name="driver_navigation_bar">#000000</color>
+</resources>

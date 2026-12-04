@@ -1,0 +1,141 @@
+import type { Language, MessageKey, Translator } from '../i18n';
+import type { DriverOrder, OrderAddress, OrderPayment } from './types';
+
+export function mapLink(address: OrderAddress): string | null {
+  const {
+    latitude,
+    longitude,
+    street,
+    city,
+    postal_code: postalCode,
+  } = address;
+  const locality = [postalCode, city].filter(Boolean).join(' ');
+  const destination =
+    typeof latitude === 'number' && typeof longitude === 'number'
+      ? `${latitude},${longitude}`
+      : encodeURIComponent([street, locality].filter(Boolean).join(', '));
+
+  return destination
+    ? `https://www.google.com/maps/dir/?api=1&destination=${destination}&travelmode=driving&dir_action=navigate`
+    : null;
+}
+
+export function callLink(phone: string | null): string | null {
+  const digits = phone?.replace(/\D/g, '');
+  return digits
+    ? `tel:${phone?.trimStart().startsWith('+') ? '+' : ''}${digits}`
+    : null;
+}
+
+export function timeLabel(value: string | number | null): string | null {
+  if (value === null) {
+    return null;
+  }
+  const time = new Date(value);
+  if (!Number.isFinite(time.getTime())) {
+    return null;
+  }
+  const hours = String(time.getHours()).padStart(2, '0');
+  const minutes = String(time.getMinutes()).padStart(2, '0');
+  return `${hours}:${minutes}`;
+}
+
+export function isDelivered(order: DriverOrder): boolean {
+  return order.delivered_pending || order.delivered_at !== null;
+}
+
+export function isReturning(order: DriverOrder): boolean {
+  return order.return_pending || order.return_state === 'returning';
+}
+
+export function isToDeliver(order: DriverOrder): boolean {
+  return !isDelivered(order) && !isReturning(order);
+}
+
+export function orderAddress(order: DriverOrder, t: Translator): string {
+  const address = [order.address.street, order.address.city].filter(Boolean).join(', ');
+  return order.address_missing || !address ? t('order.noAddress') : address;
+}
+
+export function deliveredTime(order: DriverOrder): string {
+  return (
+    timeLabel(order.delivered_pending ? Date.now() : order.delivered_at) ?? ''
+  );
+}
+
+const paymentKeys = {
+  cash: { summary: 'pay.cash', detail: 'order.takeCash' },
+  card: { summary: 'pay.card', detail: 'order.takeCard' },
+  paid: { summary: 'pay.paid', detail: 'order.paid' },
+  unknown: { summary: 'pay.unknown', detail: 'order.askStore' },
+} satisfies Record<string, { summary: MessageKey; detail: MessageKey }>;
+
+export function formatAmount(
+  amount: number,
+  currency: string | null,
+  language: Language,
+) {
+  if (currency && /^[a-z]{3}$/i.test(currency)) {
+    return new Intl.NumberFormat(language, {
+      style: 'currency',
+      currency,
+    }).format(amount);
+  }
+  return new Intl.NumberFormat(language, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(amount);
+}
+
+export function paymentLabels(
+  payment: OrderPayment,
+  language: Language,
+  t: Translator,
+) {
+  const entry = (kind: keyof typeof paymentKeys, value?: number) => {
+    const amount =
+      value === undefined
+        ? undefined
+        : formatAmount(value, payment.currency, language);
+    const keys = paymentKeys[kind];
+    return {
+      kind,
+      summary: t(keys.summary, { amount: amount ?? '' }),
+      title: t(keys.detail),
+      amount,
+    };
+  };
+
+  switch (payment.state) {
+    case 'cash':
+      return [entry('cash', payment.cash_amount)];
+    case 'card':
+      return [entry('card', payment.card_amount)];
+    case 'cash_and_card':
+      return [
+        entry('cash', payment.cash_amount),
+        entry('card', payment.card_amount),
+      ];
+    case 'paid_online':
+      return [entry('paid')];
+    case 'unknown':
+      return [entry('unknown')];
+  }
+}
+
+// The store's own channels are not shown to a driver; a platform keeps its own name.
+const OWN_CHANNELS = new Set(['pos', 'kiosk', 'web', 'android-ios', 'android', 'ios', 'phone', 'qr']);
+const PLATFORM_NAMES: Record<string, string> = {
+  box: 'BOX',
+  wolt: 'Wolt',
+  efood: 'efood',
+  'e-food': 'efood',
+};
+
+export function platformLabel(platform: string | null): string | null {
+  const slug = platform?.trim().toLowerCase();
+  if (!slug || OWN_CHANNELS.has(slug)) {
+    return null;
+  }
+  return PLATFORM_NAMES[slug] ?? platform?.trim() ?? null;
+}

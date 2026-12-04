@@ -1,0 +1,3 @@
+<resources>
+    <color name="driver_navigation_bar">@color/driver_window_background</color>
+</resources>

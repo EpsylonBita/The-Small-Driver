@@ -1,0 +1,20 @@
+<resources>
+    <string name="driver_channel">Stato del corriere</string>
+    <string name="driver_working">Sei in servizio</string>
+    <string name="driver_at_store">Sei al negozio</string>
+    <string name="driver_on_break">Sei in pausa</string>
+    <string name="driver_location_unavailable">La tua posizione non è disponibile</string>
+    <string name="driver_alert_channel">Nuovi ordini</string>
+    <string name="driver_alert_one">Nuovo ordine n. %1$s</string>
+    <string name="driver_alert_accept">Accetta</string>
+    <string name="driver_alert_open">Apri</string>
+    <string name="driver_alert_details">%1$s · %2$s</string>
+    <string name="driver_alert_no_address">Indirizzo mancante. Chiedi al negozio.</string>
+    <string name="driver_alert_cash">Contanti %1$s</string>
+    <string name="driver_alert_card">Carta %1$s</string>
+    <string name="driver_alert_paid">Pagato</string>
+    <string name="driver_alert_unknown_payment">Chiedi al negozio</string>
+    <plurals name="driver_alert_many">
+        <item quantity="other">%1$d nuovi ordini</item>
+    </plurals>
+</resources>

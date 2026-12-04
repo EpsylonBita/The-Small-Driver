@@ -1,0 +1,15 @@
+<resources>
+
+    <!-- Base application theme. -->
+    <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <!-- Customize your theme here. -->
+        <item name="android:editTextBackground">@drawable/rn_edit_text_material</item>
+        <item name="android:windowBackground">@color/driver_window_background</item>
+        <item name="android:statusBarColor">@color/driver_window_background</item>
+        <item name="android:navigationBarColor">@color/driver_navigation_bar</item>
+        <item name="android:windowLightStatusBar">@bool/driver_light_system_bars</item>
+        <item name="android:windowLightNavigationBar">@bool/driver_light_system_bars</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+    </style>
+
+</resources>

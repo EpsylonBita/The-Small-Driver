@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Samsung (and other launchers) always draw an icon inside their own rounded shape and fill a
+     transparent background with their own colour. Black is the logo's own colour, so the shape
+     reads as part of the logo (founder, 26/11/2026). -->
+<resources>
+    <color name="ic_launcher_background">#000000</color>
+</resources>

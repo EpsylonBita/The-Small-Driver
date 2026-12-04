@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The logo alone (founder, 26/11/2026: «μόνο το λογότυπο χωρίς wrapper»). An adaptive icon is 108dp
+     and launchers show about the central 72dp: a 15% inset keeps the whole logo inside it, large
+     enough that the launcher's own shape around it stays a thin black edge. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_logo"
+    android:inset="15%" />

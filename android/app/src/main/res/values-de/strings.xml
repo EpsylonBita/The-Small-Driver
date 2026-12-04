@@ -1,0 +1,20 @@
+<resources>
+    <string name="driver_channel">Fahrerstatus</string>
+    <string name="driver_working">Du bist im Dienst</string>
+    <string name="driver_at_store">Du bist im Laden</string>
+    <string name="driver_on_break">Du machst Pause</string>
+    <string name="driver_location_unavailable">Dein Standort ist nicht verfügbar</string>
+    <string name="driver_alert_channel">Neue Bestellungen</string>
+    <string name="driver_alert_one">Neue Bestellung #%1$s</string>
+    <string name="driver_alert_accept">Annehmen</string>
+    <string name="driver_alert_open">Öffnen</string>
+    <string name="driver_alert_details">%1$s · %2$s</string>
+    <string name="driver_alert_no_address">Keine Adresse. Frag im Laden nach.</string>
+    <string name="driver_alert_cash">Bar %1$s</string>
+    <string name="driver_alert_card">Karte %1$s</string>
+    <string name="driver_alert_paid">Bezahlt</string>
+    <string name="driver_alert_unknown_payment">Frag im Laden nach</string>
+    <plurals name="driver_alert_many">
+        <item quantity="other">%1$d neue Bestellungen</item>
+    </plurals>
+</resources>

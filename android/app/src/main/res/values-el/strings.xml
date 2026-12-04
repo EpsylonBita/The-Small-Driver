@@ -1,0 +1,20 @@
+<resources>
+    <string name="driver_channel">Κατάσταση διανομέα</string>
+    <string name="driver_working">Είσαι σε υπηρεσία</string>
+    <string name="driver_at_store">Είσαι στο κατάστημα</string>
+    <string name="driver_on_break">Είσαι σε διάλειμμα</string>
+    <string name="driver_location_unavailable">Η τοποθεσία σου δεν είναι διαθέσιμη</string>
+    <string name="driver_alert_channel">Νέες παραγγελίες</string>
+    <string name="driver_alert_one">Νέα παραγγελία #%1$s</string>
+    <string name="driver_alert_accept">Αποδοχή</string>
+    <string name="driver_alert_open">Άνοιγμα</string>
+    <string name="driver_alert_details">%1$s · %2$s</string>
+    <string name="driver_alert_no_address">Χωρίς διεύθυνση. Ρώτα το κατάστημα.</string>
+    <string name="driver_alert_cash">Μετρητά %1$s</string>
+    <string name="driver_alert_card">Κάρτα %1$s</string>
+    <string name="driver_alert_paid">Πληρωμένη</string>
+    <string name="driver_alert_unknown_payment">Ρώτα το κατάστημα</string>
+    <plurals name="driver_alert_many">
+        <item quantity="other">%1$d νέες παραγγελίες</item>
+    </plurals>
+</resources>

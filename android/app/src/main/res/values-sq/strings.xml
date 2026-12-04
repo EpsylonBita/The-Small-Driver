@@ -1,0 +1,20 @@
+<resources>
+    <string name="driver_channel">Gjendja e korrierit</string>
+    <string name="driver_working">Je në punë</string>
+    <string name="driver_at_store">Je në dyqan</string>
+    <string name="driver_on_break">Je në pushim</string>
+    <string name="driver_location_unavailable">Vendndodhja jote nuk është e disponueshme</string>
+    <string name="driver_alert_channel">Porosi të reja</string>
+    <string name="driver_alert_one">Porosi e re nr. %1$s</string>
+    <string name="driver_alert_accept">Prano</string>
+    <string name="driver_alert_open">Hap</string>
+    <string name="driver_alert_details">%1$s · %2$s</string>
+    <string name="driver_alert_no_address">Pa adresë. Pyet dyqanin.</string>
+    <string name="driver_alert_cash">Para në dorë %1$s</string>
+    <string name="driver_alert_card">Kartë %1$s</string>
+    <string name="driver_alert_paid">E paguar</string>
+    <string name="driver_alert_unknown_payment">Pyet dyqanin</string>
+    <plurals name="driver_alert_many">
+        <item quantity="other">%1$d porosi të reja</item>
+    </plurals>
+</resources>
