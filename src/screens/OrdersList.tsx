@@ -1,5 +1,5 @@
-import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { BackHandler, Pressable, StyleSheet, Text, Vibration, View } from 'react-native';
 import {
   deliveredTime,
   isDelivered,
@@ -10,9 +10,9 @@ import {
   platformLabel,
   timeLabel,
 } from '../driver/orders';
-import type { OrdersSnapshot } from '../driver/types';
-import type { Language, Translator } from '../i18n';
-import { Icon } from '../ui/controls';
+import type { DriverOrder, OrdersSnapshot } from '../driver/types';
+import type { Language, MessageKey, Translator } from '../i18n';
+import { Button, Icon } from '../ui/controls';
 import { createThemedStyles, hairline, panelRadius } from '../ui/theme';
 import { useTheme } from '../ui/ThemeProvider';
 
@@ -21,11 +21,15 @@ export function OrdersList({
   language,
   t,
   onOpen,
+  busy = null,
+  onDeliver,
 }: {
   snapshot: OrdersSnapshot;
   language: Language;
   t: Translator;
   onOpen: (id: string) => void;
+  busy?: MessageKey | null;
+  onDeliver?: (orders: DriverOrder[]) => unknown;
 }) {
   const { scheme, styles } = useTheme();
   const listStyles = listStylesByTheme[scheme];
@@ -35,6 +39,45 @@ export function OrdersList({
   const failed = status === 'failed';
   const staleTime =
     status === 'stale' ? timeLabel(snapshot.loaded_at_ms) : null;
+  // A long press on an order starts ticking; the driver ticks the ones handed over and presses
+  // «Παραδόθηκαν» once (founder, 06/12/2026). No extra button in the list. Any order the order
+  // screen can mark delivered can be ticked.
+  const [ticked, setTicked] = useState<ReadonlySet<string> | null>(null);
+  const chosen = ticked ? orders.filter(order => ticked.has(order.id) && isToDeliver(order)) : [];
+  const ticking = chosen.length > 0;
+
+  useEffect(() => {
+    if (ticked && !ticking) {
+      setTicked(null);
+    }
+  }, [ticked, ticking]);
+
+  useEffect(() => {
+    if (!ticking) {
+      return;
+    }
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      setTicked(null);
+      return true;
+    });
+    return () => back.remove();
+  }, [ticking]);
+
+  const toggle = (id: string) =>
+    setTicked(previous => {
+      const next = new Set(previous ?? []);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+
+  const startTicking = (id: string) => {
+    Vibration.vibrate(20);
+    setTicked(new Set([id]));
+  };
 
   if (!orders.length && !failed && !staleTime) {
     return null;
@@ -48,9 +91,13 @@ export function OrdersList({
         </Text>
         {!!orders.length && (
           <Text style={[styles.subhead, styles.numbers]}>
-            {t('orders.toDeliver', {
-              n: orders.filter(isToDeliver).length,
-            })}
+            {ticking
+              ? chosen.length === 1
+                ? t('orders.tickedOne')
+                : t('orders.ticked', { n: chosen.length })
+              : t('orders.toDeliver', {
+                  n: orders.filter(isToDeliver).length,
+                })}
           </Text>
         )}
       </View>
@@ -112,6 +159,8 @@ export function OrdersList({
               </View>
             </View>
           );
+          const tickable = !!onDeliver && isToDeliver(order);
+          const isTicked = ticking && chosen.some(item => item.id === order.id);
           return returning ? (
             <View key={order.id} style={rowStyle}>
               {content}
@@ -128,12 +177,38 @@ export function OrdersList({
               ]
                 .filter(Boolean)
                 .join(', ')}
-              accessibilityRole="button"
-              onPress={() => onOpen(order.id)}
+              accessibilityRole={ticking && tickable ? 'checkbox' : 'button'}
+              accessibilityState={ticking && tickable ? { checked: isTicked } : undefined}
+              accessibilityActions={!ticking && tickable ? [{ name: 'longpress', label: t('orders.tick') }] : undefined}
+              onAccessibilityAction={event => {
+                if (event.nativeEvent.actionName === 'longpress' && !ticking && tickable) {
+                  startTicking(order.id);
+                }
+              }}
+              disabled={ticking && !tickable}
+              onPress={() => (ticking ? toggle(order.id) : onOpen(order.id))}
+              // Stays set while ticking: React Native skips the press on the finger lift only when
+              // the row still has a long press, so the lift does not untick the order just ticked.
+              onLongPress={
+                tickable
+                  ? () => (ticking ? toggle(order.id) : startTicking(order.id))
+                  : undefined
+              }
               style={({ pressed }) => [rowStyle, pressed && listStyles.pressed]}
             >
               {content}
-              <Icon name="next" />
+              {ticking ? (
+                tickable && (
+                  <View
+                    testID={isTicked ? 'tick-on' : 'tick-off'}
+                    style={[listStyles.tick, isTicked && listStyles.tickOn]}
+                  >
+                    {isTicked && <Text style={listStyles.tickMark}>✓</Text>}
+                  </View>
+                )
+              ) : (
+                <Icon name="next" />
+              )}
             </Pressable>
           );
         })}
@@ -160,6 +235,31 @@ export function OrdersList({
           </Text>
         )}
       </View>
+      {ticking && (
+        <View style={[styles.actionRow, listStyles.tickBar]}>
+          <Button
+            label={t('return.cancel')}
+            disabled={busy !== null}
+            style={styles.half}
+            onPress={() => setTicked(null)}
+          />
+          {/* The ticks clear on the press; each row then shows «Παραδόθηκε» with its time. */}
+          <Button
+            label={
+              chosen.length === 1
+                ? t('order.markDelivered')
+                : t('orders.deliverTicked', { n: chosen.length })
+            }
+            disabled={busy !== null}
+            tone="success"
+            style={styles.half}
+            onPress={() => {
+              setTicked(null);
+              onDeliver?.(chosen);
+            }}
+          />
+        </View>
+      )}
     </View>
   );
 }
@@ -172,9 +272,10 @@ export function PaymentSummary({
   highlight?: boolean;
 }) {
   const { styles } = useTheme();
+  // Green marks money to collect; the driver's tip is not collected at the door.
   return (
     <Text style={[styles.meta, styles.numbers]}>
-      {highlight && line.amount ? (
+      {highlight && line.amount && line.kind !== 'tip' ? (
         <>
           {line.summary.slice(0, -line.amount.length)}
           <Text style={styles.money}>{line.amount}</Text>
@@ -215,4 +316,17 @@ const listStylesByTheme = createThemedStyles((colors) => StyleSheet.create({
   addressMuted: { fontWeight: '600', color: colors.muted },
   meta: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 10, rowGap: 2 },
   info: { paddingHorizontal: 14, paddingVertical: 10 },
+  tickBar: { marginTop: 12 },
+  // A ticked order uses the selection yellow with dark ink, in both themes (founder rule).
+  tick: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    borderWidth: 2,
+    borderColor: colors.muted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tickOn: { backgroundColor: colors.yellow, borderColor: colors.yellow },
+  tickMark: { color: colors.yellowInk, fontSize: 17, fontWeight: '800', lineHeight: 20 },
 }));

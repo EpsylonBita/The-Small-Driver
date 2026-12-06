@@ -149,7 +149,11 @@ export function OrderScreen({
               </Text>
               {line.amount && (
                 <Text
-                  style={[styles.money, styles.numbers, orderStyles.amount]}
+                  style={[
+                    line.kind === 'tip' ? [styles.body, styles.strong] : styles.money,
+                    styles.numbers,
+                    orderStyles.amount,
+                  ]}
                 >
                   {line.amount}
                 </Text>

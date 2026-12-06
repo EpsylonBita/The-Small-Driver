@@ -395,6 +395,45 @@ export function useDriver() {
     );
   }
 
+  /**
+   * Marks the orders the driver ticked in the list (a long press starts the ticking, founder 06/12/2026).
+   * One action for all of them: each order is marked in turn, the others still go through when one fails,
+   * and the first failure is then shown as for a single order.
+   */
+  function deliverMany(orders: readonly Pick<DriverOrder, 'id' | 'number'>[]) {
+    if (orders.length === 1) {
+      return deliver(orders[0]);
+    }
+    const options: ErrorOptions = {};
+    return perform(
+      'orders.deliverTicked',
+      async () => {
+        const session = orderSession.current;
+        let failure: { error: unknown } | null = null;
+        for (const order of orders) {
+          const request = ++nextRead.current;
+          try {
+            const snapshot = await driverBridge.markDelivered(order.id);
+            if (alive.current && session === orderSession.current && request >= latestRead.current) {
+              latestRead.current = request;
+              const observedAt = Date.now();
+              setView(previous => updateSnapshot(previous, snapshot, observedAt));
+            }
+          } catch (error) {
+            if (!failure) {
+              failure = { error };
+              options.order = order;
+            }
+          }
+        }
+        if (failure) {
+          throw failure.error;
+        }
+      },
+      options,
+    );
+  }
+
   function markReturned(orderId: string, reason: ReturnReason) {
     const order = view.snapshot?.orders.find(item => item.id === orderId);
     if (!order) {
@@ -453,6 +492,7 @@ export function useDriver() {
     pendingCode,
     perform,
     deliver,
+    deliverMany,
     markReturned,
     slowReturns,
     awaitingAcceptance,

@@ -50,7 +50,15 @@ export function HandinRow({
         {label}
       </Text>
       <View style={shiftStyles.rowValue}>
-        <Text style={[styles.numbers, shiftStyles.rowAmount]}>{amount}</Text>
+        <Text
+          style={[
+            styles.numbers,
+            shiftStyles.rowAmount,
+            handin?.total_cents === 0 && shiftStyles.zero,
+          ]}
+        >
+          {amount}
+        </Text>
         <Icon name="next" />
       </View>
     </Pressable>
@@ -117,11 +125,12 @@ function HandinPanel({
   const amount = (cents: number) =>
     formatAmount(cents / 100, handin.currency, language);
   const deduction = (cents: number) => amount(-Math.abs(cents)).replace('-', '−');
-  const terms: [MessageKey, string][] = [
-    ['shift.openingFloat', amount(handin.opening_float_cents)],
-    ['shift.orderCash', amount(handin.cash_from_orders_cents)],
-    ['shift.expenses', deduction(handin.expenses_cents)],
-    ['shift.keptTips', deduction(handin.kept_tips_cents)],
+  // A zero is grey and carries no sign: «−0,00 €» read as money taken (founder, 26/11 and 06/12/2026).
+  const terms: [MessageKey, number, boolean][] = [
+    ['shift.openingFloat', handin.opening_float_cents, false],
+    ['shift.orderCash', handin.cash_from_orders_cents, false],
+    ['shift.expenses', handin.expenses_cents, true],
+    ['shift.keptTips', handin.kept_tips_cents, true],
   ];
   const time = timeLabel(handin.computed_at);
 
@@ -130,7 +139,13 @@ function HandinPanel({
       <Text style={[styles.meta, styles.strong]}>
         {t(handin.total_cents < 0 ? 'shift.payout' : 'shift.handinToTill')}
       </Text>
-      <Text style={[styles.numbers, shiftStyles.totalAmount]}>
+      <Text
+        style={[
+          styles.numbers,
+          shiftStyles.totalAmount,
+          handin.total_cents === 0 && shiftStyles.zero,
+        ]}
+      >
         {amount(Math.abs(handin.total_cents))}
       </Text>
       {time && (
@@ -139,21 +154,25 @@ function HandinPanel({
         </Text>
       )}
       <View style={shiftStyles.terms}>
-        {terms.map(([key, value]) => (
-          <View key={key} style={shiftStyles.split}>
-            <Text style={[styles.meta, shiftStyles.label]}>{t(key)}</Text>
-            <Text
-              style={[
-                styles.meta,
-                styles.numbers,
-                styles.strong,
-                shiftStyles.termValue,
-              ]}
-            >
-              {value}
-            </Text>
-          </View>
-        ))}
+        {terms.map(([key, cents, deducted]) => {
+          const zero = cents === 0;
+          return (
+            <View key={key} style={shiftStyles.split}>
+              <Text style={[styles.meta, shiftStyles.label]}>{t(key)}</Text>
+              <Text
+                style={[
+                  styles.meta,
+                  styles.numbers,
+                  styles.strong,
+                  shiftStyles.termValue,
+                  zero && shiftStyles.zero,
+                ]}
+              >
+                {zero ? amount(0) : deducted ? deduction(cents) : amount(cents)}
+              </Text>
+            </View>
+          );
+        })}
       </View>
     </View>
   );
@@ -251,10 +270,12 @@ const shiftStylesByTheme = createThemedStyles((colors) => StyleSheet.create({
     borderTopColor: colors.hairline,
   },
   termValue: { color: colors.ink, textAlign: 'right', flexShrink: 1 },
+  zero: { color: colors.muted },
   split: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
   miniPanel: { paddingHorizontal: 14 },
   miniRow: { paddingVertical: 7, gap: 10 },
-  orderLabel: { color: colors.ink, flexShrink: 1 },
-  payment: { alignItems: 'flex-end', flexShrink: 1 },
+  orderLabel: { color: colors.ink, flex: 1, minWidth: 0 },
+  // The payment words never break mid-word («Πληρωμένη», founder 06/12/2026): the order label gives way.
+  payment: { alignItems: 'flex-end', flexShrink: 0, maxWidth: '70%' },
   rule: { borderTopWidth: hairline, borderTopColor: colors.hairline },
 }));

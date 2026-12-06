@@ -81,6 +81,8 @@ export interface OrderPayment {
   state: 'cash' | 'card' | 'cash_and_card' | 'paid_online' | 'unknown';
   cash_amount: number;
   card_amount: number;
+  /** The driver's tip on this order; absent from servers before 06/12/2026. */
+  tip_amount?: number;
   currency: string | null;
 }
 

@@ -549,6 +549,121 @@ test('renders the order details and marks it delivered by id', async () => {
   ).toBeGreaterThan(0);
 });
 
+/** Presses a row like a finger: down, held past the long-press delay, then lifted. Needs fake timers. */
+async function holdAndLift(label: string, role = 'button') {
+  const row = control(label, role);
+  const host = row.findAll(
+    node => typeof node.type === 'string' && typeof node.props.onResponderGrant === 'function',
+  )[0];
+  const touch = { pageX: 20, pageY: 20, locationX: 20, locationY: 20, timestamp: 0, touches: [], changedTouches: [] };
+  const event = { currentTarget: { measure: jest.fn() }, target: null, nativeEvent: touch, persist: () => {} };
+  await act(async () => { host.props.onResponderGrant(event); });
+  await act(async () => { jest.advanceTimersByTime(600); });
+  await act(async () => { host.props.onResponderRelease(event); });
+}
+
+// Founder 06/12/2026: no extra button. A long press starts ticking, the driver ticks the
+// orders handed over and presses «Παραδόθηκαν» once.
+test('a long press ticks orders and «Παραδόθηκαν» marks each ticked order delivered', async () => {
+  jest.useFakeTimers();
+  let current = orders;
+  native.markDelivered.mockImplementation(async (id: string) => {
+    current = {
+      ...current,
+      orders: current.orders.map(order =>
+        order.id === id ? { ...order, delivered_pending: true } : order,
+      ),
+    };
+    return current;
+  });
+  await render(delivering);
+  expect(shows('2 για παράδοση')).toBe(true);
+  // Lifting the finger after the long press must not untick the order it just ticked.
+  await holdAndLift('Κηφισίας 124, Μαρούσι');
+  expect(Vibration.vibrate).toHaveBeenCalled();
+  expect(shows('Επιλέχθηκε 1')).toBe(true);
+  expect(shows('Κηφισίας 124')).toBe(false);
+  expect(control('Κηφισίας 124, Μαρούσι', 'checkbox').props.accessibilityState).toEqual({
+    checked: true,
+  });
+  expect(control('Πίνδου 9, Μαρούσι', 'checkbox').props.accessibilityState).toEqual({
+    checked: false,
+  });
+  expect(control('Παραδόθηκε')).toBeDefined();
+  // While ticking, a tap ticks the order instead of opening it; a second long press ticks too.
+  await act(async () => control('Πίνδου 9, Μαρούσι', 'checkbox').props.onPress());
+  expect(shows('Επιλέχθηκαν 2')).toBe(true);
+  await holdAndLift('Πίνδου 9, Μαρούσι', 'checkbox');
+  expect(shows('Επιλέχθηκε 1')).toBe(true);
+  await holdAndLift('Πίνδου 9, Μαρούσι', 'checkbox');
+  expect(shows('Επιλέχθηκαν 2')).toBe(true);
+  expect(shows('Κηφισίας 124')).toBe(false);
+  expect(app.root.findAll(node => node.props.testID === 'tick-on' && typeof node.type === 'string')).toHaveLength(2);
+  await press('Παραδόθηκαν · 2');
+  await act(async () => {
+    for (let i = 0; i < 10; i++) {
+      await Promise.resolve();
+    }
+  });
+  expect(native.markDelivered).toHaveBeenCalledTimes(2);
+  expect(native.markDelivered).toHaveBeenNthCalledWith(1, cashOrder.id);
+  expect(native.markDelivered).toHaveBeenNthCalledWith(2, prepaidOrder.id);
+  expect(control('Παραδόθηκαν · 2')).toBeUndefined();
+  expect(shows('0 για παράδοση')).toBe(true);
+});
+
+test('only orders still to deliver can be ticked, and Back, «Άκυρο» or the last untick leave ticking', async () => {
+  const delivered = {
+    ...prepaidOrder,
+    id: 'test-order-c',
+    number: '49',
+    address: { ...cashOrder.address, street: 'Αθηνάς 3' },
+    delivered_pending: true,
+  };
+  const waiting = {
+    ...cashOrder,
+    id: 'test-order-d',
+    number: '50',
+    address: { ...cashOrder.address, street: 'Σταδίου 5' },
+    accepted_at: null,
+    awaiting_acceptance: true,
+    accept_pending: false,
+  };
+  native.getOrders.mockResolvedValue({
+    ...orders,
+    orders: [cashOrder, prepaidOrder, delivered, waiting],
+  });
+  const backHandler = jest.spyOn(BackHandler, 'addEventListener');
+  await render(delivering);
+  expect(button('Αθηνάς 3, Μαρούσι').props.onLongPress).toBeUndefined();
+  // As on the order screen, an order still waiting for acceptance can be marked delivered.
+  expect(typeof button('Σταδίου 5, Μαρούσι').props.onLongPress).toBe('function');
+
+  await act(async () => button('Κηφισίας 124, Μαρούσι').props.onLongPress());
+  expect(shows('Επιλέχθηκε 1')).toBe(true);
+  expect(button('Αθηνάς 3, Μαρούσι').props.disabled).toBe(true);
+  expect(control('Σταδίου 5, Μαρούσι', 'checkbox').props.accessibilityState).toEqual({
+    checked: false,
+  });
+  await act(async () => { backHandler.mock.lastCall?.[1](); });
+  expect(shows('Επιλέχθηκε 1')).toBe(false);
+  // The heading counts every order still to deliver again, the one waiting for acceptance too.
+  expect(shows('3 για παράδοση')).toBe(true);
+
+  await act(async () => button('Κηφισίας 124, Μαρούσι').props.onLongPress());
+  await press('Άκυρο');
+  expect(shows('Επιλέχθηκε 1')).toBe(false);
+
+  await act(async () => button('Κηφισίας 124, Μαρούσι').props.onLongPress());
+  await act(async () => control('Κηφισίας 124, Μαρούσι', 'checkbox').props.onPress());
+  expect(shows('Επιλέχθηκε 1')).toBe(false);
+  expect(control('Παραδόθηκε')).toBeUndefined();
+  // Out of ticking, a tap opens the order again.
+  await press('Κηφισίας 124, Μαρούσι');
+  expect(shows('Κηφισίας 124')).toBe(true);
+  expect(native.markDelivered).not.toHaveBeenCalled();
+});
+
 test('closes the order when a new snapshot leaves it out and shows the order number', async () => {
   await render(delivering);
   await press('Κηφισίας 124, Μαρούσι');
@@ -818,6 +933,30 @@ test('My Shift shows the till time, four signed terms, and orders with their pay
   await press('Θα παραδώσεις');
   await press('Η βάρδια μου');
   expect(shows('Η βάρδια μου')).toBe(false);
+});
+
+test('My Shift shows a zero term grey and unsigned, the tip, and keeps the payment word whole', async () => {
+  const delivered = {
+    ...prepaidOrder,
+    delivered_at: new Date(2026, 11, 6, 14, 51).toISOString(),
+    number: '77',
+    payment: { ...prepaidOrder.payment, tip_amount: 1.5 },
+  };
+  native.getOrders.mockResolvedValue({ ...orders, orders: [delivered] });
+  await render({ ...delivering, handin: { ...handin, expenses_cents: 0, kept_tips_cents: 150 } });
+  await press('Θα παραδώσεις');
+  for (const label of ['#77 · 14:51', 'Πληρωμένη', 'Φιλοδώρημα 1,50 €', '0,00 €', '−1,50 €']) {
+    expect(app.root.findAll(textIs(label)).length).toBeGreaterThan(0);
+  }
+  expect(shows('−0,00 €')).toBe(false);
+  const zero = app.root.findAll(textIs('0,00 €'))[0];
+  expect(StyleSheet.flatten(zero.props.style).color).toBe(palettes.light.muted);
+  const keptTip = app.root.findAll(textIs('−1,50 €'))[0];
+  expect(StyleSheet.flatten(keptTip.props.style).color).not.toBe(palettes.light.muted);
+  // The payment column never shrinks, so «Πληρωμένη» is not broken mid-word; the order label gives way.
+  const paid = app.root.findAll(textIs('Πληρωμένη'))[0];
+  const column = paid.parent?.parent;
+  expect(StyleSheet.flatten(column?.props.style).flexShrink).toBe(0);
 });
 
 test('shows a negative hand-in as a positive payout on both screens', async () => {

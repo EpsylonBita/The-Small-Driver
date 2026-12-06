@@ -196,6 +196,8 @@ private fun parsePayment(payment: JSONObject): JSONObject = payment.strings("cur
     .put("state", (payment.opt("state") as? String)?.let { if (it in PAYMENT_STATES) it else "unknown" }.json())
     .put("cash_amount", payment.number("cash_amount") ?: 0)
     .put("card_amount", payment.number("card_amount") ?: 0)
+    // The driver's tip on the order (founder, 06/12/2026); servers before that day send none.
+    .put("tip_amount", payment.number("tip_amount") ?: 0)
 
 private val PAYMENT_STATES = setOf("cash", "card", "cash_and_card", "paid_online", "unknown")
 

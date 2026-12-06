@@ -228,6 +228,26 @@ describe('order text', () => {
     expect(payment.map(line => line.title)).toEqual(titles);
   });
 
+  test('adds the driver tip after the payment only when there is one', () => {
+    const paid = { state: 'paid_online', cash_amount: 0, card_amount: 0, currency: 'EUR' } as const;
+    const withTip = paymentLabels({ ...paid, tip_amount: 1.5 }, 'el', t);
+    expect(withTip.map(line => line.summary.replace(/ /g, ' '))).toEqual([
+      'Πληρωμένη',
+      'Φιλοδώρημα 1,50 €',
+    ]);
+    expect(withTip.map(line => line.title)).toEqual(['Πληρωμένη', 'Το φιλοδώρημά σου']);
+    expect(withTip.map(line => line.kind)).toEqual(['paid', 'tip']);
+    const cash = paymentLabels(
+      { state: 'cash', cash_amount: 12.7, card_amount: 0, currency: 'EUR', tip_amount: 0.5 },
+      'el',
+      t,
+    );
+    expect(cash.map(line => line.kind)).toEqual(['cash', 'tip']);
+    for (const tip_amount of [undefined, 0, -1, Number.NaN]) {
+      expect(paymentLabels({ ...paid, tip_amount }, 'el', t).map(line => line.kind)).toEqual(['paid']);
+    }
+  });
+
   test('uses the order currency and language formatting', () => {
     const payment = {
       state: 'cash',

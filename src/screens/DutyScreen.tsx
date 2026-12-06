@@ -185,6 +185,8 @@ export function DutyScreen({
           language={language}
           t={t}
           onOpen={driver.selectOrder}
+          busy={busy}
+          onDeliver={driver.deliverMany}
         />
       )}
 

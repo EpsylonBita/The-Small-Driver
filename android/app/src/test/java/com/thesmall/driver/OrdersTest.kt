@@ -17,6 +17,7 @@ class OrdersTest {
                 getJSONObject("payment").put("state", state)
                     .put("cash_amount", if (state in listOf("cash", "cash_and_card")) 18.5 else 0)
                     .put("card_amount", if (state in listOf("card", "cash_and_card")) 9 else 0)
+                    .put("tip_amount", if (state == "paid_online") 1.5 else JSONObject.NULL)
                 if (index == 4) {
                     put("customer", JSONObject.NULL)
                     put("address", JSONObject.NULL)
@@ -48,6 +49,7 @@ class OrdersTest {
             assertEquals(state, payment.getString("state"))
             assertEquals(if (state in listOf("cash", "cash_and_card")) 18.5 else 0.0, payment.getDouble("cash_amount"), 0.0)
             assertEquals(if (state in listOf("card", "cash_and_card")) 9.0 else 0.0, payment.getDouble("card_amount"), 0.0)
+            assertEquals(if (state == "paid_online") 1.5 else 0.0, payment.getDouble("tip_amount"), 0.0)
             assertFalse(payment.has("extra"))
         }
         val first = snapshot.order()

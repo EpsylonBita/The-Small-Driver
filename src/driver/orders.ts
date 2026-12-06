@@ -68,6 +68,7 @@ const paymentKeys = {
   card: { summary: 'pay.card', detail: 'order.takeCard' },
   paid: { summary: 'pay.paid', detail: 'order.paid' },
   unknown: { summary: 'pay.unknown', detail: 'order.askStore' },
+  tip: { summary: 'pay.tip', detail: 'order.tip' },
 } satisfies Record<string, { summary: MessageKey; detail: MessageKey }>;
 
 export function formatAmount(
@@ -106,20 +107,28 @@ export function paymentLabels(
     };
   };
 
+  // The driver's tip on the order follows its payment, only when there is one (founder, 06/12/2026).
+  const tip = payment.tip_amount;
+  const tips =
+    typeof tip === 'number' && Number.isFinite(tip) && tip > 0
+      ? [entry('tip', tip)]
+      : [];
+
   switch (payment.state) {
     case 'cash':
-      return [entry('cash', payment.cash_amount)];
+      return [entry('cash', payment.cash_amount), ...tips];
     case 'card':
-      return [entry('card', payment.card_amount)];
+      return [entry('card', payment.card_amount), ...tips];
     case 'cash_and_card':
       return [
         entry('cash', payment.cash_amount),
         entry('card', payment.card_amount),
+        ...tips,
       ];
     case 'paid_online':
-      return [entry('paid')];
+      return [entry('paid'), ...tips];
     case 'unknown':
-      return [entry('unknown')];
+      return [entry('unknown'), ...tips];
   }
 }
 
