@@ -37,8 +37,25 @@ npm test
 cd android && ./gradlew testDebugUnitTest
 ```
 
-A release build needs the HTTPS address of the store server and a release signing key of your own. This repository contains no signing key.
+A release build needs the HTTPS address of the store server and a release signing key of your own. This repository contains no signing key, and a release is never signed with the debug key.
+
+On Windows, create the key once and then build with the two scripts in `scripts/`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\new-signing-key.ps1
+powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1 -BaseUrl https://your-server.example
+```
+
+`new-signing-key.ps1` writes the key to `%USERPROFILE%\TheSmallDriverKeys\the-small-driver-release.jks` and never replaces an existing one. Keep a copy of the file and its password somewhere safe: every update must be signed with the same key. `build-release.ps1` asks for the password, gives the key only to the Gradle process, and prints the APK path, its SHA-256 and the SHA-256 of the signing certificate.
+
+On other systems, set the four signing variables for the Gradle process yourself:
 
 ```sh
-cd android && ./gradlew assembleRelease -PDISPATCH_BASE_URL=https://your-server.example
+THE_SMALL_DRIVER_KEYSTORE=/path/to/key.jks \
+THE_SMALL_DRIVER_KEYSTORE_PASSWORD=… \
+THE_SMALL_DRIVER_KEY_ALIAS=the-small-driver \
+THE_SMALL_DRIVER_KEY_PASSWORD=… \
+  ./gradlew -p android assembleRelease -PDISPATCH_BASE_URL=https://your-server.example
 ```
+
+Each published APK needs a higher `versionCode` than the one before it (`android/app/build.gradle`).

@@ -33,6 +33,9 @@ local.properties
 .cxx/
 *.keystore
 !debug.keystore
+# Release signing keys stay outside the repository (scripts/new-signing-key.ps1).
+*.jks
+*.p12
 .kotlin/
 
 # node.js

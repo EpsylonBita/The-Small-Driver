@@ -74,6 +74,19 @@ def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
 def dispatchBaseUrl = providers.gradleProperty("DISPATCH_BASE_URL").map { it.trim() }.orElse("").get()
 
+// The release key never lives in this repository. It comes only from these four environment
+// variables; scripts/build-release.ps1 sets them for the Gradle process alone. A release with
+// any of them missing, or with a keystore file that does not exist, fails before anything is
+// built. It never falls back to the debug key.
+def releaseSigningEnv = [
+    "THE_SMALL_DRIVER_KEYSTORE",
+    "THE_SMALL_DRIVER_KEYSTORE_PASSWORD",
+    "THE_SMALL_DRIVER_KEY_ALIAS",
+    "THE_SMALL_DRIVER_KEY_PASSWORD",
+].collectEntries { name -> [(name): providers.environmentVariable(name).orElse("").get()] }
+def missingReleaseSigning = releaseSigningEnv.findAll { it.value.trim().isEmpty() }.keySet()
+def hasReleaseSigning = missingReleaseSigning.isEmpty()
+
 android {
     buildFeatures {
         buildConfig = true
@@ -87,8 +100,10 @@ android {
         applicationId "com.thesmall.driver"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
+        // Every published APK needs a higher versionCode than the one before it, or Android
+        // refuses to install it over the old one.
         versionCode 1
-        versionName "1.0"
+        versionName "1.0.0"
     }
     signingConfigs {
         debug {
@@ -96,6 +111,14 @@ android {
             storePassword 'android'
             keyAlias 'androiddebugkey'
             keyPassword 'android'
+        }
+        release {
+            if (hasReleaseSigning) {
+                storeFile file(releaseSigningEnv["THE_SMALL_DRIVER_KEYSTORE"].trim())
+                storePassword releaseSigningEnv["THE_SMALL_DRIVER_KEYSTORE_PASSWORD"]
+                keyAlias releaseSigningEnv["THE_SMALL_DRIVER_KEY_ALIAS"].trim()
+                keyPassword releaseSigningEnv["THE_SMALL_DRIVER_KEY_PASSWORD"]
+            }
         }
     }
     buildTypes {
@@ -108,9 +131,8 @@ android {
         release {
             manifestPlaceholders = [usesCleartextTraffic: "false"]
             buildConfigField "String", "DISPATCH_BASE_URL", groovy.json.JsonOutput.toJson(dispatchBaseUrl)
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            // Only the release key from the environment; never the debug key (see the check below).
+            signingConfig hasReleaseSigning ? signingConfigs.release : null
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
         }
@@ -136,6 +158,26 @@ def validateDispatchReleaseBaseUrl = tasks.register("validateDispatchReleaseBase
 tasks.configureEach {
     if (name == "preReleaseBuild" || name == "generateReleaseBuildConfig") {
         dependsOn(validateDispatchReleaseBaseUrl)
+    }
+}
+
+// Checked once the task graph is known, so a release APK or bundle stops before any task runs,
+// while debug builds and unit tests keep working without the release key.
+def releaseArtifactTasks = ["packageRelease", "packageReleaseBundle", "signReleaseBundle"] as Set
+gradle.taskGraph.whenReady { graph ->
+    if (!graph.allTasks.any { it.project == project && it.name in releaseArtifactTasks }) {
+        return
+    }
+    if (!hasReleaseSigning) {
+        throw new GradleException(
+            "The driver release needs its own signing key. Missing environment variables: " +
+            "${missingReleaseSigning.join(', ')}. Build it with scripts/build-release.ps1. " +
+            "The release is never signed with the debug key."
+        )
+    }
+    def keystore = file(releaseSigningEnv["THE_SMALL_DRIVER_KEYSTORE"].trim())
+    if (!keystore.isFile()) {
+        throw new GradleException("The driver release keystore does not exist: ${keystore}")
     }
 }
 
