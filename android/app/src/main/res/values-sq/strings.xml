@@ -17,4 +17,13 @@
     <plurals name="driver_alert_many">
         <item quantity="other">%1$d porosi të reja</item>
     </plurals>
+    <plurals name="driver_offer_title">
+        <item quantity="one">Një porosi për ty</item>
+        <item quantity="other">%1$d porosi për ty</item>
+    </plurals>
+    <plurals name="driver_offer_ready">
+        <item quantity="one">Gati në dyqan</item>
+        <item quantity="other">Gati në dyqan</item>
+    </plurals>
+    <string name="driver_offer_floor">Kati: %1$s</string>
 </resources>

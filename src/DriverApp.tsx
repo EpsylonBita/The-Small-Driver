@@ -4,6 +4,7 @@ import { useLanguage } from './i18n/LanguageProvider';
 import { DutyScreen } from './screens/DutyScreen';
 import { OrderScreen } from './screens/OrderScreen';
 import { FullScreenPrompt } from './screens/FullScreenPrompt';
+import { HistoryScreen } from './screens/HistoryScreen';
 import { RingScreen } from './screens/RingScreen';
 import { PairingScreen } from './screens/PairingScreen';
 import { ShiftScreen } from './screens/ShiftScreen';
@@ -20,9 +21,15 @@ export function DriverApp() {
         screen === 'pairing' ? (
           <PairingScreen driver={driver} t={t} />
         ) : driver.ringScreenOpen ? (
-          <RingScreen driver={driver} state={state} language={language} t={t} />
-        ) : driver.fullScreenPrompt ? (
-          <FullScreenPrompt driver={driver} t={t} />
+          <RingScreen
+            key={driver.ringingOffers.length ? 'offer' : 'assigned'}
+            driver={driver}
+            state={state}
+            language={language}
+            t={t}
+          />
+        ) : driver.alertPrompt ? (
+          <FullScreenPrompt driver={driver} kind={driver.alertPrompt} t={t} />
         ) : openOrder ? (
           <OrderScreen
             key={openOrder.id}
@@ -33,6 +40,8 @@ export function DriverApp() {
           />
         ) : driver.shiftSummaryOpen ? (
           <ShiftScreen driver={driver} language={language} t={t} />
+        ) : driver.historyOpen ? (
+          <HistoryScreen driver={driver} language={language} t={t} />
         ) : (
           <DutyScreen
             driver={driver}

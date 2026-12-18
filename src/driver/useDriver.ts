@@ -8,7 +8,7 @@ import {
   returnMessage,
   type NoticeMessage,
 } from './messages';
-import { isReturning, isToDeliver } from './orders';
+import { isReturning, isToDeliver, pickedUpOffers } from './orders';
 import { requestStartPermissions } from './permissions';
 import {
   isReturnRefusal,
@@ -17,9 +17,10 @@ import {
   type ReturnNotice,
   type ReturnRefusal,
 } from './returns';
-import { hasShiftSummary, screenFor } from './screenFor';
+import { hasHistory, hasShiftSummary, screenFor } from './screenFor';
 import type {
   DriverOrder,
+  DriverOffer,
   DriverState,
   OrdersSnapshot,
   ReturnReason,
@@ -32,6 +33,7 @@ interface DriverView {
   error: NoticeMessage | null;
   gone: NoticeMessage | null;
   shiftSummaryOpen: boolean;
+  historyOpen: boolean;
   returnStartedAt: ReadonlyMap<string, number>;
   returnNotices: ReturnNotice[];
   returnRefusal: ReturnRefusal | null;
@@ -42,7 +44,11 @@ interface ErrorOptions {
   order?: Pick<DriverOrder, 'id' | 'number'>;
 }
 
+/** «fullScreen»: ring over the lock screen; «overApps»: open over another app (founder, 17/12/2026). */
+export type AlertPrompt = 'fullScreen' | 'overApps';
+
 const noOrders: DriverOrder[] = [];
+const noOffers: DriverOffer[] = [];
 const noReturnStarts: ReadonlyMap<string, number> = new Map();
 
 function canReadOrders(state: DriverState | null): boolean {
@@ -54,7 +60,12 @@ function canReadOrders(state: DriverState | null): boolean {
 }
 
 function openOrderIn(view: DriverView) {
-  return view.snapshot?.orders.find(order => order.id === view.openOrderId);
+  return findOrder(view.snapshot, view.openOrderId);
+}
+
+function findOrder(snapshot: OrdersSnapshot | null, id: string | null) {
+  return snapshot?.orders.find(order => order.id === id) ??
+    pickedUpOffers(snapshot).find(order => order.id === id);
 }
 
 export function useDriver() {
@@ -65,13 +76,17 @@ export function useDriver() {
     error: null,
     gone: null,
     shiftSummaryOpen: false,
+    historyOpen: false,
     returnStartedAt: noReturnStarts,
     returnNotices: [],
     returnRefusal: null,
   });
   const [pendingCode, setPendingCode] = useState<{ text: string } | null>(null);
   const [dismissedRings, setDismissedRings] = useState<ReadonlySet<string>>(() => new Set());
-  const [fullScreenPrompt, setFullScreenPrompt] = useState(false);
+  // The permissions a new order needs to reach the driver, asked once each, one after the other.
+  const [alertPrompts, setAlertPrompts] = useState<AlertPrompt[]>([]);
+  const alertPrompt = alertPrompts[0] ?? null;
+  const nextAlertPrompt = () => setAlertPrompts(previous => previous.slice(1));
   const [busy, setBusy] = useState<MessageKey | null>(null);
   const activeAction = useRef<MessageKey | null>(null);
   const alive = useRef(false);
@@ -132,7 +147,7 @@ export function useDriver() {
         setDismissedRings(new Set());
       }
       if (!state.paired || !state.shift_open || state.blocked_reason === 'switched_off_by_store') {
-        setFullScreenPrompt(false);
+        setAlertPrompts(previous => previous.length ? [] : previous);
       }
       if (!(state.ringing_count ?? 0)) {
         setDismissedRings(previous => previous.size ? new Set() : previous);
@@ -172,7 +187,7 @@ export function useDriver() {
         if (refusal === 'msg.orderGone') {
           error = orderGone(null);
         } else if (refusal === 'msg.alreadyReturned') {
-          if (open && isReturning(open)) {
+          if (open && !('stage' in open) && isReturning(open)) {
             error = returnMessage(refusal, open.number);
           }
         } else if (refusal) {
@@ -185,6 +200,7 @@ export function useDriver() {
           openOrderId: ordersAllowed ? previous.openOrderId : null,
           shiftSummaryOpen:
             previous.shiftSummaryOpen && hasShiftSummary(screenFor(state)),
+          historyOpen: previous.historyOpen && hasHistory(screenFor(state)),
           returnStartedAt: ordersAllowed
             ? previous.returnStartedAt
             : noReturnStarts,
@@ -195,7 +211,7 @@ export function useDriver() {
           error,
           gone: !state.paired
             ? null
-            : open && !ordersAllowed && !isReturning(open)
+            : open && !('stage' in open) && !ordersAllowed && !isReturning(open)
             ? orderGone(open.number)
             : previous.gone,
         };
@@ -242,7 +258,17 @@ export function useDriver() {
     order => order.awaiting_acceptance && isToDeliver(order),
   ) ?? noOrders, [view.snapshot]);
   const ringingOrders = view.state?.ringing_count ? awaitingAcceptance : noOrders;
-  const ringScreenOpen = ringingOrders.some(order => !dismissedRings.has(order.id));
+  const offered = useMemo(() => view.snapshot?.offers?.filter(
+    offer => offer.stage === 'offered',
+  ) ?? noOffers, [view.snapshot]);
+  const ringingOffers = view.state?.ringing_count && view.state.duty_status === 'on_duty' &&
+    !ringingOrders.length ? offered : noOffers;
+  const ringingKeys = useMemo(
+    () => ringingOrders.length ? ringingOrders.map(order => `order:${order.id}`) :
+      ringingOffers.map(offer => `offer:${offer.id}`),
+    [ringingOrders, ringingOffers],
+  );
+  const ringScreenOpen = ringingKeys.some(key => !dismissedRings.has(key));
 
   function closeOrder() {
     setView(previous => ({
@@ -256,35 +282,43 @@ export function useDriver() {
     setView(previous => ({ ...previous, shiftSummaryOpen: false }));
   }
 
+  function closeHistory() {
+    setView(previous => ({ ...previous, historyOpen: false }));
+  }
+
   useEffect(() => {
     if (ringScreenOpen) {
-      setView(previous => previous.openOrderId || previous.shiftSummaryOpen
-        ? { ...previous, openOrderId: null, shiftSummaryOpen: false }
+      setView(previous => previous.openOrderId || previous.shiftSummaryOpen || previous.historyOpen
+        ? { ...previous, openOrderId: null, shiftSummaryOpen: false, historyOpen: false }
         : previous);
     }
   }, [ringScreenOpen]);
 
   useEffect(() => {
-    if (!ringScreenOpen && !fullScreenPrompt && !hasOpenOrder && !view.shiftSummaryOpen) {
+    if (!ringScreenOpen && !alertPrompt && !hasOpenOrder && !view.shiftSummaryOpen && !view.historyOpen) {
       return;
     }
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
       if (ringScreenOpen) {
-        setDismissedRings(new Set(ringingOrders.map(order => order.id)));
+        setDismissedRings(new Set(ringingKeys));
         driverBridge.dismissOrderAlertWindow();
         closeShiftSummary();
+        closeHistory();
         closeOrder();
-      } else if (fullScreenPrompt) {
-        setFullScreenPrompt(false);
+      } else if (alertPrompt) {
+        nextAlertPrompt();
+      } else if (hasOpenOrder) {
+        // An order opened from «Ιστορικό» sits on top of it: Back returns to the list.
+        closeOrder();
       } else if (view.shiftSummaryOpen) {
         closeShiftSummary();
       } else {
-        closeOrder();
+        closeHistory();
       }
       return true;
     });
     return () => back.remove();
-  }, [fullScreenPrompt, hasOpenOrder, ringScreenOpen, ringingOrders, view.shiftSummaryOpen]);
+  }, [alertPrompt, hasOpenOrder, ringScreenOpen, ringingKeys, view.shiftSummaryOpen, view.historyOpen]);
 
   async function perform(
     action: MessageKey,
@@ -348,6 +382,18 @@ export function useDriver() {
     return perform(kind, () => updateOrders(() => driverBridge.markAccepted(orders.map(order => order.id))));
   }
 
+  function acceptOffers(offers: readonly DriverOffer[]) {
+    return perform('alert.accept', () => updateOrders(() => driverBridge.acceptOffers(offers.map(offer => offer.id))));
+  }
+
+  function declineOffers(offers: readonly DriverOffer[]) {
+    return perform('alert.cannot', () => updateOrders(() => driverBridge.declineOffers(offers.map(offer => offer.id))));
+  }
+
+  function pickUpOffers(offers: readonly DriverOffer[]) {
+    return perform('offer.pickUp', () => updateOrders(() => driverBridge.pickUpOffers(offers.map(offer => offer.id))));
+  }
+
   function dismissTakenBack(orderId: string) {
     return perform('action.ok', () => updateOrders(() => driverBridge.dismissTakenBack(orderId)));
   }
@@ -355,16 +401,24 @@ export function useDriver() {
   async function startDuty() {
     await requestStartPermissions();
     await driverBridge.goOnDuty();
-    const show = await driverBridge.claimFullScreenPrompt().catch(() => false);
-    if (show && alive.current) {
-      setFullScreenPrompt(true);
+    // A claim that fails, or a native side without it, only skips that prompt.
+    const claim = (ask: () => Promise<boolean>) => Promise.resolve().then(ask).catch(() => false);
+    const prompts: AlertPrompt[] = [];
+    if (await claim(() => driverBridge.claimFullScreenPrompt())) prompts.push('fullScreen');
+    if (await claim(() => driverBridge.claimOverAppsPrompt())) prompts.push('overApps');
+    if (prompts.length && alive.current) {
+      setAlertPrompts(prompts);
     }
   }
 
-  function openFullScreenSettings() {
+  function openAlertSettings() {
     return perform('alert.openSettings', async () => {
-      await driverBridge.openFullScreenSettings();
-      if (alive.current) setFullScreenPrompt(false);
+      if (alertPrompt === 'overApps') {
+        await driverBridge.openOverAppsSettings();
+      } else {
+        await driverBridge.openFullScreenSettings();
+      }
+      if (alive.current) nextAlertPrompt();
     });
   }
 
@@ -497,29 +551,36 @@ export function useDriver() {
     slowReturns,
     awaitingAcceptance,
     ringingOrders,
+    ringingOffers,
     ringScreenOpen,
     acceptOrders,
+    acceptOffers,
+    declineOffers,
+    pickUpOffers,
+    dismissDispatchNotice: (id: string) => perform('action.ok', () => driverBridge.dismissDispatchNotice(id)),
     dismissTakenBack,
-    fullScreenPrompt,
+    alertPrompt,
     startDuty,
-    openFullScreenSettings,
-    dismissFullScreenPrompt: () => setFullScreenPrompt(false),
+    openAlertSettings,
+    dismissAlertPrompt: nextAlertPrompt,
     showShiftSummary: () =>
       setView(previous => ({ ...previous, shiftSummaryOpen: true })),
     closeShiftSummary,
+    showHistory: () =>
+      setView(previous => ({ ...previous, historyOpen: true })),
+    closeHistory,
     dismissReturnNotice: (orderId: string) =>
       setView(previous => ({
         ...previous,
         returnNotices: previous.returnNotices.filter(notice => notice.orderId !== orderId),
       })),
     selectOrder: (id: string) => {
-      setView(previous =>
-        previous.snapshot?.orders.some(
-          order => order.id === id && !isReturning(order),
-        )
+      setView(previous => {
+        const order = findOrder(previous.snapshot, id);
+        return order && ('stage' in order || !isReturning(order))
           ? { ...previous, openOrderId: id }
-          : previous,
-      );
+          : previous;
+      });
     },
     closeOrder,
     dismissGone: () =>
@@ -559,9 +620,9 @@ function updateSnapshot(
   }
 
   const open = openOrderIn(previous);
-  const openGone = open && !snapshot.orders.some(order => order.id === open.id);
+  const openGone = open && !findOrder(snapshot, open.id);
   const takenBack = new Set(snapshot.taken_back?.map(order => order.id));
-  const openLost = openGone && !isReturning(open) && !takenBack.has(open.id);
+  const openLost = openGone && !('stage' in open) && !isReturning(open) && !takenBack.has(open.id);
   // An undelivered order that leaves the list was cancelled or given to someone
   // else: say so, whether or not it was open (phone trial 26/11/2026).
   const removed =

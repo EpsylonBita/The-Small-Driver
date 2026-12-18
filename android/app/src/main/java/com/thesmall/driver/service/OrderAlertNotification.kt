@@ -1,5 +1,6 @@
 package com.thesmall.driver.service
 
+import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -12,6 +13,7 @@ import android.media.MediaPlayer
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -27,6 +29,8 @@ internal class OrderAlertNotification(
     private val runtime: DriverRuntime,
 ) {
     private val notifications = context.getSystemService(NotificationManager::class.java)
+    private val power = context.getSystemService(PowerManager::class.java)
+    private val keyguard = context.getSystemService(KeyguardManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
     private val alarmAudio = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_ALARM)
@@ -79,13 +83,29 @@ internal class OrderAlertNotification(
         }
         if (ringing == orders) return
         val starting = ringing.isEmpty()
-        val previousIds = ringing.mapTo(hashSetOf()) { it.id }
-        val newOrder = orders.any { it.id !in previousIds }
+        val previousIds = ringing.mapTo(hashSetOf()) { it.id to it.offer }
+        val newOrder = orders.any { (it.id to it.offer) !in previousIds }
         ticket = serviceTicket
         ringing = orders
         val accept = createAcceptAction(orders)
         post(orders, accept, fullScreen = newOrder && runtime.canUseFullScreenAlert())
+        if (newOrder) bringAppToFront()
         if (starting) pulse.run()
+    }
+
+    /**
+     * On a phone in use Android shows a full-screen alert only as a notification at the top. With
+     * «Display over other apps» granted, a new order opens the app itself over whatever the driver
+     * has open (founder, 17/12/2026). A locked or dark phone stays with the full-screen alert.
+     */
+    private fun bringAppToFront() {
+        if (runtime.appVisible() || !runtime.canShowOverApps()) return
+        if (!power.isInteractive || keyguard.isKeyguardLocked) return
+        runCatching {
+            context.startActivity(
+                Intent(OPEN).setClassName(context, activityAlias(context)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
     }
 
     fun stop() {
@@ -129,22 +149,33 @@ internal class OrderAlertNotification(
 
     private fun post(orders: List<OrderAlert>, accept: PendingIntent, fullScreen: Boolean) {
         val first = orders.first()
-        val title = if (orders.size == 1) {
+        val title = if (first.offer) {
+            strings.resources.getQuantityString(R.plurals.driver_offer_title, orders.size, orders.size)
+        } else if (orders.size == 1) {
             strings.getString(R.string.driver_alert_one, first.number ?: "—")
         } else {
             strings.resources.getQuantityString(R.plurals.driver_alert_many, orders.size, orders.size)
         }
         val lines = orders.map { order ->
             val address = order.address.ifBlank { strings.getString(R.string.driver_alert_no_address) }
-            val details = strings.getString(R.string.driver_alert_details, address, payment(order))
-            if (orders.size > 1 && order.number != null) "#${order.number} · $details" else details
+            if (order.offer) {
+                listOfNotNull(order.number?.let { "#$it" }, address,
+                    order.floor?.let { strings.getString(R.string.driver_offer_floor, it) }).joinToString(" · ")
+            } else {
+                val details = strings.getString(R.string.driver_alert_details, address, payment(order))
+                if (orders.size > 1 && order.number != null) "#${order.number} · $details" else details
+            }
         }
         val open = activityIntent(OPEN, 1)
+        // Not a subtext: beside the title it cuts the title short on a phone.
+        val ready = if (first.offer) {
+            strings.resources.getQuantityString(R.plurals.driver_offer_ready, orders.size)
+        } else null
         val notification = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_order_alert)
             .setContentTitle(title)
             .setContentText(lines.first())
-            .setStyle(NotificationCompat.BigTextStyle().bigText(lines.joinToString("\n")))
+            .setStyle(NotificationCompat.BigTextStyle().bigText((lines + listOfNotNull(ready)).joinToString("\n")))
             .setContentIntent(open)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -166,6 +197,7 @@ internal class OrderAlertNotification(
         return PendingIntent.getBroadcast(context, ++generation,
             Intent(context, OrderAcceptReceiver::class.java)
                 .putExtra(DriverRuntime.EXTRA_TICKET, ticket)
+                .putExtra(EXTRA_OFFER, orders.first().offer)
                 .putStringArrayListExtra(EXTRA_ORDERS, ArrayList(orders.map { it.id })),
             PendingIntent.FLAG_IMMUTABLE,
         ).also { acceptAction = it }
@@ -206,6 +238,7 @@ internal class OrderAlertNotification(
         const val OPEN = "com.thesmall.driver.OPEN_ORDER_ALERT"
         const val FULL_SCREEN = "com.thesmall.driver.FULL_SCREEN_ORDER_ALERT"
         const val EXTRA_ORDERS = "driver_alert_order_ids"
+        const val EXTRA_OFFER = "driver_alert_offer"
         private const val NOTIFICATION_ID = 8651
         private const val REPEAT_MS = 5_000L
         private const val BUZZ_MS = 220L
@@ -218,7 +251,8 @@ class OrderAcceptReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val ids = intent.getStringArrayListExtra(OrderAlertNotification.EXTRA_ORDERS) ?: return
         val ticket = intent.getLongExtra(DriverRuntime.EXTRA_TICKET, 0L)
+        val offer = intent.getBooleanExtra(OrderAlertNotification.EXTRA_OFFER, false)
         val pending = goAsync()
-        DriverRuntime.get(context).acceptFromNotification(ticket, ids, pending::finish)
+        DriverRuntime.get(context).acceptFromNotification(ticket, ids, offer, pending::finish)
     }
 }

@@ -12,6 +12,9 @@ internal enum class EventKind(val wire: String, val userAction: Boolean = false)
     ORDER_ACCEPTED("order_accepted", userAction = true),
     ORDER_DELIVERED("order_delivered", userAction = true),
     ORDER_RETURNED("order_returned", userAction = true),
+    OFFER_ACCEPTED("offer_accepted", userAction = true),
+    OFFER_DECLINED("offer_declined", userAction = true),
+    ORDER_PICKED_UP("order_picked_up", userAction = true),
     LOCATION("location"),
     ARRIVED_STORE("arrived_store"),
     LEFT_STORE("left_store"),
@@ -117,6 +120,7 @@ internal data class DriverRecord(
     val blockedByStore: Boolean = false,
     val lastRefusal: String? = null,
     val lastRefusalSeq: Long = 0,
+    val offerState: JSONObject = JSONObject(),
 ) {
     val duty: String get() = state?.stringOrNull("duty_status") ?: "off_duty"
     val availability: String get() = state?.stringOrNull("availability") ?: "unknown"
@@ -149,6 +153,7 @@ internal data class DriverRecord(
         .put("blocked_by_store", blockedByStore)
         .put("last_refusal", lastRefusal)
         .put("last_refusal_seq", lastRefusalSeq)
+        .put("offer_state", offerState)
 
     companion object {
         fun fromJson(body: JSONObject) = DriverRecord(
@@ -159,6 +164,7 @@ internal data class DriverRecord(
             blockedByStore = body.optBoolean("blocked_by_store"),
             lastRefusal = body.stringOrNull("last_refusal"),
             lastRefusalSeq = body.optLong("last_refusal_seq"),
+            offerState = body.optJSONObject("offer_state") ?: JSONObject(),
         )
     }
 }

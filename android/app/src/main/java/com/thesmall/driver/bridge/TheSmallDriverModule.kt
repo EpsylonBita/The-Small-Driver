@@ -23,6 +23,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import com.thesmall.driver.BuildConfig
 import com.thesmall.driver.core.DriverController
 import com.thesmall.driver.core.DriverFailure
+import com.thesmall.driver.core.EventKind
 import com.thesmall.driver.core.PairingCode
 import com.thesmall.driver.service.AndroidDriverStorage
 import com.thesmall.driver.service.DriverRuntime
@@ -98,6 +99,22 @@ internal class TheSmallDriverModule(private val context: ReactApplicationContext
         markAccepted((0 until orderIds.size()).mapNotNull(orderIds::getString))
     }
 
+    @ReactMethod fun acceptOffers(ids: ReadableArray, promise: Promise) =
+        offerAction(EventKind.OFFER_ACCEPTED, ids, promise)
+
+    @ReactMethod fun declineOffers(ids: ReadableArray, promise: Promise) =
+        offerAction(EventKind.OFFER_DECLINED, ids, promise)
+
+    @ReactMethod fun pickUpOffers(ids: ReadableArray, promise: Promise) =
+        offerAction(EventKind.ORDER_PICKED_UP, ids, promise)
+
+    @ReactMethod fun dismissDispatchNotice(id: String, promise: Promise) =
+        call(promise) { dismissDispatchNotice(id) }
+
+    private fun offerAction(kind: EventKind, ids: ReadableArray, promise: Promise) = call(promise) {
+        markOffers(kind, (0 until ids.size()).mapNotNull(ids::getString))
+    }
+
     @ReactMethod
     fun dismissTakenBack(orderId: String, promise: Promise) = call(promise) { dismissTakenBack(orderId) }
 
@@ -114,6 +131,22 @@ internal class TheSmallDriverModule(private val context: ReactApplicationContext
         runCatching { runtime.openFullScreenSettings() }.fold(
             onSuccess = { promise.resolve(null) },
             onFailure = { promise.reject("FULL_SCREEN_SETTINGS_FAILED", it) },
+        )
+    }
+
+    @ReactMethod
+    fun claimOverAppsPrompt(promise: Promise) {
+        runCatching { runtime.claimOverAppsPrompt() }.fold(
+            onSuccess = { promise.resolve(it) },
+            onFailure = { promise.reject("OVER_APPS_PROMPT_FAILED", it) },
+        )
+    }
+
+    @ReactMethod
+    fun openOverAppsSettings(promise: Promise) {
+        runCatching { runtime.openOverAppsSettings() }.fold(
+            onSuccess = { promise.resolve(null) },
+            onFailure = { promise.reject("OVER_APPS_SETTINGS_FAILED", it) },
         )
     }
 

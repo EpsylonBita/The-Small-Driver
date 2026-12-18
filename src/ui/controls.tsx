@@ -111,6 +111,8 @@ interface ButtonProps {
   icon?: keyof typeof icons;
   /** State colour (founder, 03/12/2026): a coloured outline and the same colour as light behind. */
   tone?: ButtonTone;
+  /** Fills the height its row gives it, so buttons of different kinds side by side line up. */
+  stretch?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -144,6 +146,7 @@ export function Button({
   trailingLabel,
   icon,
   tone,
+  stretch = false,
   style,
 }: ButtonProps) {
   const { scheme, colors } = useTheme();
@@ -209,6 +212,7 @@ export function Button({
         onPressOut={() => animate(0)}
         style={({ pressed }) => [
           buttonStyles.base,
+          stretch && buttonStyles.stretch,
           !flat && buttonStyles.raised,
           primary && buttonStyles.primary,
           choice && buttonStyles.choice,
@@ -645,6 +649,7 @@ const buttonStylesByTheme = createThemedStyles((colors, dark) => StyleSheet.crea
     justifyContent: 'center',
     gap: 10,
   },
+  stretch: { flexGrow: 1 },
   raised: {
     backgroundColor: colors.surface,
     ...(dark
@@ -715,8 +720,12 @@ const buttonStylesByTheme = createThemedStyles((colors, dark) => StyleSheet.crea
     paddingHorizontal: 16,
     borderRadius: panelRadius,
     backgroundColor: colors.warnTint,
+    ...(dark ? { borderWidth: 1, borderColor: colors.yellow } : null),
     gap: 12,
   },
-  noticeDanger: { backgroundColor: colors.badTint },
+  noticeDanger: {
+    backgroundColor: colors.badTint,
+    ...(dark ? { borderColor: colors.rose } : null),
+  },
   noticeAction: { alignSelf: 'flex-start', maxWidth: '100%' },
 }));

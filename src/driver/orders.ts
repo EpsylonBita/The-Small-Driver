@@ -1,5 +1,5 @@
 import type { Language, MessageKey, Translator } from '../i18n';
-import type { DriverOrder, OrderAddress, OrderPayment } from './types';
+import type { DriverOffer, DriverOrder, OrderAddress, OrderPayment, OrdersSnapshot } from './types';
 
 export function mapLink(address: OrderAddress): string | null {
   const {
@@ -52,9 +52,13 @@ export function isToDeliver(order: DriverOrder): boolean {
   return !isDelivered(order) && !isReturning(order);
 }
 
-export function orderAddress(order: DriverOrder, t: Translator): string {
+export function orderAddress(order: Pick<DriverOrder, 'address' | 'address_missing'>, t: Translator): string {
   const address = [order.address.street, order.address.city].filter(Boolean).join(', ');
   return order.address_missing || !address ? t('order.noAddress') : address;
+}
+
+export function pickedUpOffers(snapshot?: OrdersSnapshot | null): DriverOffer[] {
+  return snapshot?.offers?.filter(offer => offer.stage === 'picked_up') ?? [];
 }
 
 export function deliveredTime(order: DriverOrder): string {

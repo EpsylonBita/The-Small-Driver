@@ -1,4 +1,5 @@
 import {
+  dispatchNoticeText,
   messageForCode,
   noticeText,
   orderGone,
@@ -297,6 +298,7 @@ describe('native failures', () => {
     ['ALREADY_PAIRED', 'msg.general', 'msg.general'],
     ['NOT_PAIRED', 'msg.general', 'msg.general'],
     ['STALE_FIX', 'msg.returnLate', 'msg.returnLate'],
+    ['OUTSIDE_STORE_ZONE', 'msg.notAtStore', 'msg.notAtStore'],
     ['DISPATCH_DISABLED', 'msg.switchedOff', 'msg.switchedOff'],
     ['MODULE_REQUIRED', 'msg.switchedOff', 'msg.switchedOff'],
     ['DRIVER_DEVICE_REVOKED', null, null],
@@ -362,5 +364,27 @@ describe('an order that is no longer his', () => {
       'Μια παραγγελία δεν είναι πια δική σου. Ρώτα το κατάστημα.',
     );
     expect(text).not.toContain('#');
+  });
+});
+
+describe('refused pickups', () => {
+  test.each([
+    ['ALREADY_ASSIGNED', 'Την έχει άλλος διανομέας.'],
+    ['ORDER_CANCELLED', 'Ακυρώθηκε.'],
+    ['SHIFT_CLOSED', 'Έκλεισε η βάρδιά σου.'],
+    ['NO_OPEN_SHIFT', 'Δεν έχεις ανοιχτή βάρδια.'],
+    ['OFF_DUTY', 'Είσαι εκτός υπηρεσίας.'],
+    ['ON_BREAK', 'Είσαι σε διάλειμμα.'],
+    ['ORDER_NOT_AVAILABLE', 'Η παραγγελία δεν είναι διαθέσιμη.'],
+    ['toString', ''],
+    [null, ''],
+  ])('adds plain wording for %s when the reason is known', (code, reason) => {
+    const message = dispatchNoticeText(translator('el'), {
+      id: 'pickup', kind: 'pickup_refused', number: '28', reason_code: code,
+    });
+    expect(message).toBe([
+      'Η #28 δεν γράφτηκε επάνω σου. Ρώτα το κατάστημα πριν φύγεις.',
+      reason,
+    ].filter(Boolean).join(' '));
   });
 });

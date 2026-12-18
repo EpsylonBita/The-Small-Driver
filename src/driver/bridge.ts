@@ -32,9 +32,15 @@ interface DriverNativeModule {
   getOrders(): Promise<OrdersSnapshot>;
   refreshOrders(): Promise<OrdersSnapshot>;
   markAccepted(orderIds: string[]): Promise<OrdersSnapshot>;
+  acceptOffers(orderIds: string[]): Promise<OrdersSnapshot>;
+  declineOffers(orderIds: string[]): Promise<OrdersSnapshot>;
+  pickUpOffers(orderIds: string[]): Promise<OrdersSnapshot>;
+  dismissDispatchNotice(id: string): Promise<DriverState>;
   dismissTakenBack(orderId: string): Promise<OrdersSnapshot>;
   claimFullScreenPrompt(): Promise<boolean>;
   openFullScreenSettings(): Promise<void>;
+  claimOverAppsPrompt(): Promise<boolean>;
+  openOverAppsSettings(): Promise<void>;
   dismissOrderAlertWindow(): void;
   markDelivered(orderId: string): Promise<OrdersSnapshot>;
   markReturned(orderId: string, reason: ReturnReason): Promise<OrdersSnapshot>;

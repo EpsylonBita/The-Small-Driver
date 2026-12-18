@@ -103,6 +103,18 @@ internal class DriverRuntime private constructor(private val context: Context) :
         )
     }
 
+    /** «Display over other apps»: lets a new order open the app over another app (founder, 17/12/2026). */
+    fun canShowOverApps(): Boolean = Settings.canDrawOverlays(context)
+
+    fun claimOverAppsPrompt() = !canShowOverApps() && storage.claimOverAppsPrompt()
+
+    fun openOverAppsSettings() {
+        context.startActivity(
+            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.fromParts("package", context.packageName, null))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+
     fun canDisplayOrderAlert() = hasWantedService() && lastRingingCount > 0 && canUseFullScreenAlert()
 
     fun requestOrderAlert() = dispatch { openRingScreen() }
@@ -115,8 +127,8 @@ internal class DriverRuntime private constructor(private val context: Context) :
         if (isWanted(ticket)) ringSounded()
     }
 
-    fun acceptFromNotification(ticket: Long, ids: List<String>, finish: () -> Unit) {
-        submit({ if (isWanted(ticket)) markAccepted(ids) }) { finish() }
+    fun acceptFromNotification(ticket: Long, ids: List<String>, offer: Boolean, finish: () -> Unit) {
+        submit({ if (isWanted(ticket)) acceptRingingOrders(ids, offer) }) { finish() }
     }
 
     fun activityStarted(activity: Activity) {

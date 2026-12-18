@@ -15,6 +15,11 @@ export function hasShiftSummary(screen: DriverScreen | null): boolean {
   return screen === 'on_duty' || screen === 'delivering' || screen === 'at_store';
 }
 
+// «Παύση» and «Ιστορικό» sit at the bottom of these screens (founder, 17/12/2026).
+export function hasHistory(screen: DriverScreen | null): boolean {
+  return hasShiftSummary(screen) || screen === 'no_location';
+}
+
 export function screenFor(state: DriverState): DriverScreen {
   if (!state.paired) {
     return 'pairing';

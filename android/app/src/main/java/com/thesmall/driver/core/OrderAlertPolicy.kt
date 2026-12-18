@@ -13,8 +13,14 @@ internal data class OrderAlertPolicy(
     fun <T> ringing(ordersAwaitingAcceptance: List<T>): List<T> =
         if (active) ordersAwaitingAcceptance else emptyList()
 
-    fun profileIntervalMs(visible: Boolean, ordersToDeliver: Int, ringing: Boolean, atStore: Boolean): Long? = when {
+    fun ringingOffers(offers: List<OrderAlert>): List<OrderAlert> =
+        if (active && duty == "on_duty") offers else emptyList()
+
+    fun profileIntervalMs(
+        visible: Boolean, ordersToDeliver: Int, ringing: Boolean, atStore: Boolean, offerWork: Boolean = false,
+    ): Long? = when {
         !paired || !shiftOpen || blockedByStore -> null
+        offerWork -> 15_000L
         active && (ringing || ordersToDeliver == 0 || atStore) -> 15_000L
         visible -> 20_000L
         else -> null
@@ -29,4 +35,6 @@ internal data class OrderAlert(
     val cashAmount: Double,
     val cardAmount: Double,
     val currency: String?,
+    val offer: Boolean = false,
+    val floor: String? = null,
 )

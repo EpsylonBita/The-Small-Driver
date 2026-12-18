@@ -22,6 +22,7 @@ import {
 } from 'react-test-renderer';
 import App from '../App';
 import type {
+  DriverOffer,
   DriverOrder,
   DriverState,
   OrdersSnapshot,
@@ -48,11 +49,19 @@ jest.mock('react-native', () => {
     scanPairingCode: jest.fn(),
     pair: jest.fn(),
     markAccepted: jest.fn(),
+    acceptOffers: jest.fn(),
+    declineOffers: jest.fn(),
+    pickUpOffers: jest.fn(),
+    dismissDispatchNotice: jest.fn(),
     dismissTakenBack: jest.fn(),
     dismissOrderAlertWindow: jest.fn(),
     claimFullScreenPrompt: jest.fn(),
     openFullScreenSettings: jest.fn(),
+    claimOverAppsPrompt: jest.fn(),
+    openOverAppsSettings: jest.fn(),
     goOnDuty: jest.fn(),
+    goOffDuty: jest.fn(),
+    startBreak: jest.fn(),
     markDelivered: jest.fn(),
     markReturned: jest.fn(),
     manualReturn: jest.fn(),
@@ -244,6 +253,153 @@ async function press(label: string) {
   await act(async () => button(label).props.onPress());
 }
 
+const offered: DriverOffer = {
+  ...cashOrder, id: 'offer-28', number: '28', stage: 'offered',
+  accept_pending: false, pickup_pending: false,
+};
+const secondOffer: DriverOffer = {
+  ...offered, id: 'offer-29', number: '29',
+  address: { ...offered.address, street: 'Πίνδου 9' },
+};
+
+const dispatchSnapshot: OrdersSnapshot = { ...orders, orders: [], offers: [offered] };
+
+test('rings for ready offers on duty and accepts all without showing payment', async () => {
+  native.getOrders.mockResolvedValue({ ...dispatchSnapshot, offers: [offered, secondOffer] });
+  native.acceptOffers.mockResolvedValue({
+    ...dispatchSnapshot, offers: [{ ...offered, stage: 'accepted', accept_pending: true }],
+  });
+  await render({ ...delivering, ringing_count: 2, mode: 'auto' });
+  expect(shows('Έτοιμες στο κατάστημα')).toBe(true);
+  expect(shows('2 παραγγελίες για σένα')).toBe(true);
+  expect(shows('#28 · Όροφος: 2ος')).toBe(true);
+  expect(shows('Μετρητά 18,50 €')).toBe(false);
+  await press('Αποδοχή');
+  expect(native.acceptOffers).toHaveBeenCalledWith([offered.id, secondOffer.id]);
+  expect(native.markAccepted).not.toHaveBeenCalled();
+  expect(shows('Πάρε την από τον πάγκο')).toBe(true);
+  expect(shows('#28 · 2 τεμάχια')).toBe(true);
+  expect(shows('Η «Αποδοχή» της #28 δεν έφτασε ακόμα στο κατάστημα. Θα σταλεί μόλις βρεις σήμα.')).toBe(false);
+});
+
+test('a break stops an offer and an assigned order takes priority', async () => {
+  native.getOrders.mockResolvedValue({
+    ...dispatchSnapshot, orders: [{ ...prepaidOrder, awaiting_acceptance: true }],
+  });
+  native.markAccepted.mockResolvedValue(dispatchSnapshot);
+  await render({ ...delivering, ringing_count: 1 });
+  expect(shows('Νέα παραγγελία')).toBe(true);
+  expect(shows('Μία παραγγελία για σένα')).toBe(false);
+  await press('Αποδοχή');
+  expect(native.markAccepted).toHaveBeenCalledWith([prepaidOrder.id]);
+  expect(shows('Μία παραγγελία για σένα')).toBe(true);
+  await act(async () => DeviceEventEmitter.emit('driverStateChanged', {
+    ...delivering, ringing_count: 0, duty_status: 'on_break',
+  }));
+  expect(shows('Μία παραγγελία για σένα')).toBe(false);
+  expect(shows('Διάλειμμα')).toBe(true);
+});
+
+test.each([
+  { pending: [offered], choice: null, ids: [offered.id], counter: false },
+  { pending: [offered, secondOffer], choice: '#29 · Πίνδου 9, Μαρούσι', ids: [secondOffer.id], counter: false },
+  { pending: [offered, secondOffer], choice: 'Καμία', ids: [offered.id, secondOffer.id], counter: true },
+])('declines the chosen offers without a reason ($choice)', async ({ pending, choice, ids, counter }) => {
+  native.getOrders.mockResolvedValue({
+    ...dispatchSnapshot,
+    offers: pending.map(offer => ({ ...offer, stage: counter ? 'accepted' : 'offered' })),
+  });
+  native.declineOffers.mockResolvedValue({
+    ...dispatchSnapshot, offers: [], pending_declines: [{ id: offered.id, number: offered.number }],
+  });
+  await render({
+    ...delivering,
+    ringing_count: counter ? 0 : pending.length,
+    connection: 'offline',
+    accepts_waiting: true,
+  });
+  await press('Δεν μπορώ');
+  if (choice) {
+    expect(native.declineOffers).not.toHaveBeenCalled();
+    await press(choice);
+  }
+  expect(native.declineOffers).toHaveBeenCalledWith(ids);
+  expect(native.markReturned).not.toHaveBeenCalled();
+  expect(shows('Η επιλογή για την #28 θα σταλεί μόλις βρεις σήμα.')).toBe(true);
+});
+
+test('offer acceptance and decline notices appear only while an upload is waiting', async () => {
+  native.getOrders.mockResolvedValue({
+    ...dispatchSnapshot,
+    offers: [{ ...offered, stage: 'accepted', accept_pending: true }],
+    pending_declines: [{ id: secondOffer.id, number: secondOffer.number }],
+  });
+  const state = { ...delivering, ringing_count: 0, accepts_waiting: false };
+  const acceptNotice = 'Η «Αποδοχή» της #28 δεν έφτασε ακόμα στο κατάστημα. Θα σταλεί μόλις βρεις σήμα.';
+  const declineNotice = 'Η επιλογή για την #29 θα σταλεί μόλις βρεις σήμα.';
+  await render(state);
+  expect(shows(acceptNotice)).toBe(false);
+  expect(shows(declineNotice)).toBe(false);
+
+  await act(async () => DeviceEventEmitter.emit('driverStateChanged', { ...state, accepts_waiting: true }));
+  expect(shows(acceptNotice)).toBe(true);
+  expect(shows(declineNotice)).toBe(true);
+
+  await act(async () => DeviceEventEmitter.emit('driverStateChanged', state));
+  expect(shows(acceptNotice)).toBe(false);
+  expect(shows(declineNotice)).toBe(false);
+});
+
+test('keeps an offline pickup available with map, call and contents until the assignment arrives', async () => {
+  const picked = { ...offered, stage: 'picked_up' as const, pickup_pending: true };
+  native.getOrders.mockResolvedValue({
+    ...dispatchSnapshot, offers: [{ ...offered, stage: 'accepted' }],
+  });
+  native.pickUpOffers.mockResolvedValue({ ...dispatchSnapshot, offers: [picked] });
+  await render({ ...delivering, ringing_count: 0, connection: 'offline' });
+  expect(shows('Το ποσό που εισπράττεις φαίνεται μόλις πατήσεις «Παρέλαβα».')).toBe(true);
+  await press('Παρέλαβα');
+  expect(native.pickUpOffers).toHaveBeenCalledWith([offered.id]);
+  expect(shows('Το ταμείο τη γράφει επάνω σου…')).toBe(true);
+  expect(button('Κηφισίας 124, Μαρούσι').props.onLongPress).toBeUndefined();
+
+  await act(async () => app.unmount());
+  native.getOrders.mockResolvedValue({ ...dispatchSnapshot, offers: [picked] });
+  await render({ ...delivering, ringing_count: 0, connection: 'offline', service_wanted: false });
+  await press('Κηφισίας 124, Μαρούσι');
+  expect(button('Χάρτες')).toBeDefined();
+  expect(button('Κλήση')).toBeDefined();
+  expect(shows('Τι έχει μέσα')).toBe(true);
+  expect(control('Παραδόθηκε')).toBeUndefined();
+  expect(control('Επιστροφή')).toBeUndefined();
+  expect(shows('Παίρνεις μετρητά')).toBe(false);
+
+  native.getOrders.mockResolvedValue({
+    ...dispatchSnapshot, offers: [], orders: [{ ...cashOrder, id: picked.id, number: picked.number }],
+  });
+  await act(async () => DeviceEventEmitter.emit('driverStateChanged', {
+    ...delivering, ringing_count: 0, orders_revision: 'assigned-pickup',
+  }));
+  expect(shows('Παίρνεις μετρητά')).toBe(true);
+  expect(button('Παραδόθηκε')).toBeDefined();
+  expect(button('Επιστροφή')).toBeDefined();
+  expect(shows('Η #28 δόθηκε αλλού.')).toBe(false);
+  expect(native.markAccepted).not.toHaveBeenCalled();
+});
+
+test('shows dismissible dispatch notices during a shift and after it closes', async () => {
+  const dispatch_notices: NonNullable<DriverState['dispatch_notices']> = [
+    { id: 'gone', kind: 'offer_gone', number: '28', reason_code: null },
+    { id: 'refused', kind: 'pickup_refused', number: '29', reason_code: 'SHIFT_CLOSED' },
+  ];
+  native.dismissDispatchNotice.mockResolvedValue(off);
+  await render({ ...off, dispatch_notices });
+  expect(shows('Η #28 δόθηκε αλλού.')).toBe(true);
+  expect(shows('Η #29 δεν γράφτηκε επάνω σου. Ρώτα το κατάστημα πριν φύγεις. Έκλεισε η βάρδιά σου.')).toBe(true);
+  await press('Εντάξει');
+  expect(native.dismissDispatchNotice).toHaveBeenCalledWith('gone');
+});
+
 function mockPhoneLanguage(localeIdentifier: string) {
   jest.mocked(I18nManager.getConstants).mockReturnValue({
     ...I18nManager.getConstants(),
@@ -339,7 +495,7 @@ test('renders the pairing form and fills it with scanned and pending codes', asy
   expect(shows('Το κατάστημα αποσύνδεσε αυτό το κινητό.')).toBe(true);
   expect(
     shows(
-      'Δεν έχεις σήμα. Το «Ξεκινάω» και το «Επέστρεψα» χρειάζονται σήμα. Τα υπόλοιπα θα σταλούν μόλις βρεις.',
+      'Δεν έχεις σήμα. Το «Ξεκινάω» χρειάζεται σήμα. Τα υπόλοιπα θα σταλούν μόλις βρεις.',
     ),
   ).toBe(false);
 
@@ -377,6 +533,11 @@ function themeSwitch() {
   return control('Σκοτεινό θέμα', 'switch')!;
 }
 
+function statusBar() {
+  const { backgroundColor, barStyle } = app.root.findByType(ReactNative.StatusBar).props;
+  return { backgroundColor, barStyle };
+}
+
 function dutyWordColor() {
   return StyleSheet.flatten(app.root.findAll(textIs('Εκτός'))[0].props.style).color;
 }
@@ -390,11 +551,13 @@ test('switch toggles the theme, exposes its role and state, and saves each choic
   await act(async () => themeSwitch().props.onPress());
   expect(themeSwitch().props.accessibilityState).toEqual({ checked: true });
   expect(dutyWordColor()).toBe(palettes.dark.ink);
+  expect(statusBar()).toEqual({ backgroundColor: palettes.dark.canvas, barStyle: 'light-content' });
   expect(native.setThemePreference).toHaveBeenNthCalledWith(1, 'dark');
 
   await act(async () => themeSwitch().props.onPress());
   expect(themeSwitch().props.accessibilityState).toEqual({ checked: false });
   expect(dutyWordColor()).toBe(palettes.light.ink);
+  expect(statusBar()).toEqual({ backgroundColor: palettes.light.canvas, barStyle: 'dark-content' });
   expect(native.setThemePreference).toHaveBeenNthCalledWith(2, 'light');
   expect(native.setThemePreference).toHaveBeenCalledTimes(2);
 });
@@ -473,30 +636,23 @@ test('renders delivering with the two assigned orders', async () => {
   expect(shows('Πληρωμένη')).toBe(true);
 });
 
-// Phone trial 03/12: with orders still to hand over, «Επέστρεψα» changed nothing he
-// could see, so it stays hidden until they are delivered or returned.
+// Founder 17/12/2026: no «Επέστρεψα». The phone sees him back at the store by itself,
+// and when its location fails the till marks him «στο κατάστημα».
 const noLocation: DriverState = { ...delivering, location_enabled: false };
 
 test.each([
   ['delivering', delivering],
   ['no location', noLocation],
-] as const)('hides «Επέστρεψα» while orders are still to deliver (%s)', async (_, state) => {
+  ['delivering, nothing left', { ...delivering, orders_count: 0, orders_to_deliver: 0 }],
+  ['no location, nothing left', { ...noLocation, orders_count: 0, orders_to_deliver: 0 }],
+] as const)('never shows «Επέστρεψα» (%s)', async (_, state) => {
+  native.getOrders.mockResolvedValue(state.orders_to_deliver ? orders : { ...orders, orders: [] });
   await render(state);
   expect(control('Επέστρεψα')).toBeUndefined();
-  expect(button('Διάλειμμα')).toBeDefined();
-  expect(button('Σταματάω')).toBeDefined();
-});
-
-test.each([
-  ['delivering', delivering],
-  ['no location', noLocation],
-] as const)('offers «Επέστρεψα» once nothing is left to deliver (%s)', async (_, state) => {
-  const empty: DriverState = { ...state, orders_count: 0, orders_to_deliver: 0 };
-  native.getOrders.mockResolvedValue({ ...orders, orders: [] });
-  native.manualReturn.mockResolvedValue({ ...empty, availability: 'at_store' });
-  await render(empty);
-  await press('Επέστρεψα');
-  expect(native.manualReturn).toHaveBeenCalledTimes(1);
+  expect(button('Παύση')).toBeDefined();
+  expect(button('Ιστορικό')).toBeDefined();
+  expect(control('Σταματάω')).toBeUndefined();
+  expect(native.manualReturn).not.toHaveBeenCalled();
 });
 
 // Founder 03/12/2026: Return shows red and Delivered green, as outline and as light behind.
@@ -541,12 +697,18 @@ test('renders the order details and marks it delivered by id', async () => {
   );
   expect(shows('Κηφισίας 124')).toBe(false);
   expect(shows('1 για παράδοση')).toBe(true);
-  expect(
+  // Founder 17/12/2026: the delivered order leaves the main list for «Ιστορικό».
+  const deliveredLine = () =>
     app.root.findAll(
       node =>
         node.type === Text && /^Παραδόθηκε \d\d:\d\d$/.test(textContent(node)),
-    ).length,
-  ).toBeGreaterThan(0);
+    ).length;
+  expect(control(cashAddress)).toBeUndefined();
+  expect(deliveredLine()).toBe(0);
+  await press('Ιστορικό');
+  expect(button(cashAddress)).toBeDefined();
+  expect(deliveredLine()).toBeGreaterThan(0);
+  expect(control('Πίνδου 9, Μαρούσι')).toBeUndefined();
 });
 
 /** Presses a row like a finger: down, held past the long-press delay, then lifted. Needs fake timers. */
@@ -609,7 +771,12 @@ test('a long press ticks orders and «Παραδόθηκαν» marks each ticked
   expect(native.markDelivered).toHaveBeenNthCalledWith(1, cashOrder.id);
   expect(native.markDelivered).toHaveBeenNthCalledWith(2, prepaidOrder.id);
   expect(control('Παραδόθηκαν · 2')).toBeUndefined();
-  expect(shows('0 για παράδοση')).toBe(true);
+  // Both moved to «Ιστορικό»: nothing is left to deliver on the main screen.
+  expect(shows('Οι παραγγελίες μου')).toBe(false);
+  await press('Ιστορικό');
+  expect(shows('Παραδόθηκαν')).toBe(true);
+  expect(button('Κηφισίας 124, Μαρούσι')).toBeDefined();
+  expect(button('Πίνδου 9, Μαρούσι')).toBeDefined();
 });
 
 test('only orders still to deliver can be ticked, and Back, «Άκυρο» or the last untick leave ticking', async () => {
@@ -635,13 +802,13 @@ test('only orders still to deliver can be ticked, and Back, «Άκυρο» or th
   });
   const backHandler = jest.spyOn(BackHandler, 'addEventListener');
   await render(delivering);
-  expect(button('Αθηνάς 3, Μαρούσι').props.onLongPress).toBeUndefined();
+  // A delivered order is not on the main screen at all; it sits in «Ιστορικό».
+  expect(control('Αθηνάς 3, Μαρούσι')).toBeUndefined();
   // As on the order screen, an order still waiting for acceptance can be marked delivered.
   expect(typeof button('Σταδίου 5, Μαρούσι').props.onLongPress).toBe('function');
 
   await act(async () => button('Κηφισίας 124, Μαρούσι').props.onLongPress());
   expect(shows('Επιλέχθηκε 1')).toBe(true);
-  expect(button('Αθηνάς 3, Μαρούσι').props.disabled).toBe(true);
   expect(control('Σταδίου 5, Μαρούσι', 'checkbox').props.accessibilityState).toEqual({
     checked: false,
   });
@@ -782,7 +949,7 @@ test.each(returningStates)('makes a returning row static, muted and excluded fro
   const address = app.root.findAll(textIs(cashAddress))[0];
   const state = app.root.findAll(textIs(returningLabel))[0];
   expect(StyleSheet.flatten(address.props.style).color).toBe(palettes.light.muted);
-  expect(StyleSheet.flatten(state.props.style).color).toBe(palettes.light.amber);
+  expect(StyleSheet.flatten(state.props.style).color).toBe(palettes.light.attention);
   expect(control(cashAddress)).toBeUndefined();
   expect(shows('1 για παράδοση')).toBe(true);
 });
@@ -1063,7 +1230,7 @@ test('Back shows the notice and warning row without accepting, and Open can show
   expect(shows('Περιμένει αποδοχή')).toBe(true);
   expect(control('Επέστρεψα')).toBeUndefined();
   const word = app.root.findAll(textIs('Περιμένει αποδοχή'))[0];
-  expect(StyleSheet.flatten(word.props.style).color).toBe(palettes.light.amber);
+  expect(StyleSheet.flatten(word.props.style).color).toBe(palettes.light.attention);
   await act(async () => {
     DeviceEventEmitter.emit('driverStateChanged', { ...delivering, ringing_count: 1, ring_pulse: 2 });
   });
@@ -1114,4 +1281,171 @@ test('shows the full-screen permission prompt only when native claims it', async
   expect(native.openFullScreenSettings).toHaveBeenCalledTimes(1);
   await press('Ξεκινάω');
   expect(shows('Να χτυπάει και με κλειδωμένο κινητό')).toBe(false);
+});
+
+// Founder 17/12/2026: a new order opens the app over another app, which needs
+// «Display over other apps». It is asked once, after the lock-screen permission.
+test('asks for «over other apps» once, after the full-screen prompt', async () => {
+  jest.spyOn(PermissionsAndroid, 'check').mockResolvedValue(true);
+  native.goOnDuty.mockResolvedValue(delivering);
+  native.claimFullScreenPrompt.mockResolvedValueOnce(true).mockResolvedValue(false);
+  native.claimOverAppsPrompt.mockResolvedValueOnce(true).mockResolvedValue(false);
+  native.openFullScreenSettings.mockResolvedValue(undefined);
+  native.openOverAppsSettings.mockResolvedValue(undefined);
+  await render(off);
+  await press('Ξεκινάω');
+  expect(shows('Να χτυπάει και με κλειδωμένο κινητό')).toBe(true);
+  await press('Άνοιγμα ρυθμίσεων');
+  expect(native.openFullScreenSettings).toHaveBeenCalledTimes(1);
+  expect(shows('Να ανοίγει πάνω από άλλες εφαρμογές')).toBe(true);
+  expect(shows('2. Βρες «The Small Driver» και άνοιξε τον διακόπτη.')).toBe(true);
+  await press('Άνοιγμα ρυθμίσεων');
+  expect(native.openOverAppsSettings).toHaveBeenCalledTimes(1);
+  expect(shows('Να ανοίγει πάνω από άλλες εφαρμογές')).toBe(false);
+  await press('Ξεκινάω');
+  expect(shows('Να ανοίγει πάνω από άλλες εφαρμογές')).toBe(false);
+});
+
+test('«Όχι τώρα» on the over-apps prompt opens no settings', async () => {
+  jest.spyOn(PermissionsAndroid, 'check').mockResolvedValue(true);
+  native.goOnDuty.mockResolvedValue(delivering);
+  native.claimFullScreenPrompt.mockResolvedValue(false);
+  native.claimOverAppsPrompt.mockResolvedValueOnce(true).mockResolvedValue(false);
+  await render(off);
+  await press('Ξεκινάω');
+  expect(shows('Να ανοίγει πάνω από άλλες εφαρμογές')).toBe(true);
+  await press('Όχι τώρα');
+  expect(shows('Να ανοίγει πάνω από άλλες εφαρμογές')).toBe(false);
+  expect(native.openOverAppsSettings).not.toHaveBeenCalled();
+});
+
+// Founder 17/12/2026: «Σταματάω» sits behind a red «Παύση», so it is not pressed by mistake,
+// and the delivered orders move to a yellow «Ιστορικό».
+describe('Pause and History', () => {
+  const look = (label: string) =>
+    StyleSheet.flatten(button(label).props.style({ pressed: false }));
+
+  test('«Παύση» is red, «Ιστορικό» yellow, and the sheet offers a yellow break and a red stop', async () => {
+    await render(delivering);
+    expect(look('Παύση')).toEqual(expect.objectContaining({ borderWidth: 2, borderColor: '#e11d48' }));
+    expect(look('Ιστορικό').backgroundColor).toBe(palettes.light.yellow);
+    await press('Παύση');
+    expect(look('Διάλειμμα').backgroundColor).toBe(palettes.light.yellow);
+    expect(look('Σταματάω')).toEqual(expect.objectContaining({ borderWidth: 2, borderColor: '#e11d48' }));
+  });
+
+  test('«Παύση» and «Ιστορικό» fill the same row height', async () => {
+    await render(delivering);
+    expect(look('Παύση').flexGrow).toBe(1);
+    expect(look('Ιστορικό').flexGrow).toBe(1);
+  });
+
+  test('the ring line «Έτοιμη στο κατάστημα» takes the whole row, so it never wraps out of sight', async () => {
+    native.getOrders.mockResolvedValue(dispatchSnapshot);
+    await render({ ...delivering, ringing_count: 1 });
+    expect(shows('Μία παραγγελία για σένα')).toBe(true);
+    const line = app.root.findAll(textIs('Έτοιμη στο κατάστημα'))[0];
+    expect(StyleSheet.flatten(line.props.style)).toEqual(expect.objectContaining({ flexGrow: 1, flexShrink: 1 }));
+  });
+
+  test('«Σταματάω» needs «Παύση» first and stops once', async () => {
+    native.goOffDuty.mockResolvedValue({ ...delivering, duty_status: 'off_duty' });
+    await render(delivering);
+    expect(control('Σταματάω')).toBeUndefined();
+    await press('Παύση');
+    await press('Σταματάω');
+    expect(native.goOffDuty).toHaveBeenCalledTimes(1);
+    expect(native.startBreak).not.toHaveBeenCalled();
+    expect(app.root.findAllByType(Modal)).toHaveLength(0);
+  });
+
+  test('«Διάλειμμα» in the sheet starts the break', async () => {
+    native.startBreak.mockResolvedValue({ ...delivering, duty_status: 'on_break' });
+    await render(delivering);
+    await press('Παύση');
+    await press('Διάλειμμα');
+    expect(native.startBreak).toHaveBeenCalledTimes(1);
+    expect(native.goOffDuty).not.toHaveBeenCalled();
+  });
+
+  test('«Άκυρο» and Back close the sheet without stopping', async () => {
+    await render(delivering);
+    await press('Παύση');
+    await press('Άκυρο');
+    expect(control('Σταματάω')).toBeUndefined();
+    await press('Παύση');
+    await act(async () => app.root.findByType(Modal).props.onRequestClose());
+    expect(control('Σταματάω')).toBeUndefined();
+    expect(native.goOffDuty).not.toHaveBeenCalled();
+    expect(native.startBreak).not.toHaveBeenCalled();
+  });
+
+  test('«Ιστορικό» lists delivered orders newest first; an order opens and Back returns', async () => {
+    const earlier = {
+      ...prepaidOrder,
+      id: 'test-order-c',
+      number: '49',
+      address: { ...cashOrder.address, street: 'Αθηνάς 3' },
+      delivered_at: new Date(2026, 11, 17, 18, 5).toISOString(),
+    };
+    const later = {
+      ...cashOrder,
+      id: 'test-order-d',
+      number: '50',
+      address: { ...cashOrder.address, street: 'Σταδίου 5' },
+      delivered_at: new Date(2026, 11, 17, 18, 44).toISOString(),
+    };
+    native.getOrders.mockResolvedValue({ ...orders, orders: [earlier, prepaidOrder, later] });
+    const backHandler = jest.spyOn(BackHandler, 'addEventListener');
+    await render(delivering);
+    expect(button('Πίνδου 9, Μαρούσι')).toBeDefined();
+    expect(control('Αθηνάς 3, Μαρούσι')).toBeUndefined();
+    expect(control('Σταδίου 5, Μαρούσι')).toBeUndefined();
+    expect(shows('1 για παράδοση')).toBe(true);
+
+    await press('Ιστορικό');
+    expect(control('Πίνδου 9, Μαρούσι')).toBeUndefined();
+    const rows = app.root.findAll(
+      node => node.props.accessibilityRole === 'button' && typeof node.props.onPress === 'function' &&
+        /^(Αθηνάς 3|Σταδίου 5), Μαρούσι/.test(node.props.accessibilityLabel ?? ''),
+    ).map(node => node.props.accessibilityLabel as string);
+    expect(rows[0]).toMatch(/^Σταδίου 5/);
+    expect(rows[rows.length - 1]).toMatch(/^Αθηνάς 3/);
+    expect(shows('Παραδόθηκε 18:44')).toBe(true);
+    expect(shows('Μετρητά 18,50 €')).toBe(true);
+
+    await press('Σταδίου 5, Μαρούσι');
+    expect(shows('Σταδίου 5')).toBe(true);
+    await act(async () => { backHandler.mock.lastCall?.[1](); });
+    expect(button('Αθηνάς 3, Μαρούσι')).toBeDefined();
+    await act(async () => { backHandler.mock.lastCall?.[1](); });
+    expect(control('Αθηνάς 3, Μαρούσι')).toBeUndefined();
+    expect(button('Πίνδου 9, Μαρούσι')).toBeDefined();
+  });
+
+  test('an empty «Ιστορικό» says so, and its back button returns', async () => {
+    await render(delivering);
+    await press('Ιστορικό');
+    expect(shows('Δεν έχεις παραδώσει ακόμα παραγγελίες.')).toBe(true);
+    await press('Ιστορικό');
+    expect(shows('Δεν έχεις παραδώσει ακόμα παραγγελίες.')).toBe(false);
+    expect(button('Παύση')).toBeDefined();
+  });
+
+  test('a ringing order closes «Ιστορικό»', async () => {
+    await render(delivering);
+    await press('Ιστορικό');
+    native.getOrders.mockResolvedValue({ ...orders, orders: [newOrder(cashOrder)] });
+    native.markAccepted.mockResolvedValue({
+      ...orders,
+      orders: [{ ...newOrder(cashOrder), awaiting_acceptance: false, accept_pending: true }],
+    });
+    await act(async () => {
+      DeviceEventEmitter.emit('driverStateChanged', { ...delivering, ringing_count: 1, ring_open_request: 1 });
+    });
+    expect(shows('Νέα παραγγελία')).toBe(true);
+    await press('Αποδοχή');
+    expect(shows('Δεν έχεις παραδώσει ακόμα παραγγελίες.')).toBe(false);
+    expect(button('Παύση')).toBeDefined();
+  });
 });

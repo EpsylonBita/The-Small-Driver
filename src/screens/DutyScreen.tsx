@@ -1,10 +1,10 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import { driverBridge } from '../driver/bridge';
 import { noticeText } from '../driver/messages';
 import { timeLabel } from '../driver/orders';
 import { openLocationSettings } from '../driver/permissions';
-import { hasShiftSummary, type DriverScreen } from '../driver/screenFor';
+import { hasHistory, hasShiftSummary, type DriverScreen } from '../driver/screenFor';
 import type { DriverState } from '../driver/types';
 import type { useDriver } from '../driver/useDriver';
 import type { Language, MessageKey, Translator } from '../i18n';
@@ -13,7 +13,9 @@ import { createThemedStyles } from '../ui/theme';
 import { useTheme } from '../ui/ThemeProvider';
 import { LanguageButton } from '../ui/LanguageButton';
 import { OrderAlertNotices } from './OrderAlertNotices';
+import { OfferActions } from './OfferActions';
 import { OrdersList } from './OrdersList';
+import { PauseSheet } from './PauseSheet';
 import { ReturnNotices } from './ReturnNotices';
 import { HandinRow } from './ShiftScreen';
 
@@ -52,6 +54,8 @@ export function DutyScreen({
   const dutyStyles = dutyStylesByTheme[scheme];
   const { busy, perform, error, gone, snapshot } = driver;
   const confirming = useRef(false);
+  const [pauseOpen, setPauseOpen] = useState(false);
+  const pausable = hasHistory(screen);
   const name = [state.driver?.first_name, state.driver?.last_name]
     .filter(Boolean)
     .join(' ');
@@ -60,9 +64,7 @@ export function DutyScreen({
     state.connection === 'online' &&
     (screen === 'on_duty' || screen === 'delivering' || screen === 'at_store');
   const stopped = screen === 'off' || screen === 'switched_off';
-  // With orders still to hand over, "I'm back" changes nothing he can see: they are
-  // delivered or returned first (founder, 03/12/2026: «Ναι, να κρύβεται»).
-  const canReturn = state.orders_to_deliver <= 0;
+  const counterOffers = snapshot?.offers?.filter(offer => offer.stage === 'accepted') ?? [];
 
   function handleUnpair() {
     if (confirming.current) {
@@ -101,9 +103,14 @@ export function DutyScreen({
 
   const stop = run('action.stop', () => driverBridge.goOffDuty());
   const pause = run('action.break', () => driverBridge.startBreak());
-  const returned = run('action.returned', () => driverBridge.manualReturn());
 
   const goneMessage = gone ?? (error?.key === 'msg.orderGone' ? error : null);
+
+  useEffect(() => {
+    if (!pausable) {
+      setPauseOpen(false);
+    }
+  }, [pausable]);
 
   return (
     <ScreenFrame>
@@ -137,6 +144,9 @@ export function DutyScreen({
       ))}
       {state.connection === 'offline' && <Notice>{t('msg.noSignal')}</Notice>}
       <OrderAlertNotices driver={driver} t={t} />
+      {!!counterOffers.length && (
+        <OfferActions driver={driver} offers={counterOffers} counter canAct={state.duty_status === 'on_duty'} t={t} />
+      )}
 
       {screen === 'resume' ? (
         <Notice action={run('action.continue', () => driverBridge.goOnDuty())}>
@@ -179,9 +189,9 @@ export function DutyScreen({
           onOpen={driver.showShiftSummary}
         />
       )}
-      {!stopped && snapshot && (
+      {snapshot && (!stopped || snapshot.offers?.some(offer => offer.stage === 'picked_up')) && (
         <OrdersList
-          snapshot={snapshot}
+          snapshot={stopped ? { ...snapshot, orders: [] } : snapshot}
           language={language}
           t={t}
           onOpen={driver.selectOrder}
@@ -216,9 +226,8 @@ export function DutyScreen({
         </View>
       )}
       {screen === 'resume' && <Button {...stop} />}
-      {canReturn && (screen === 'delivering' || screen === 'on_duty') && (
-        <Button {...returned} variant="primary" />
-      )}
+      {/* No «Επέστρεψα» (founder, 17/12/2026): the phone sees him back at the store by
+          itself, and when its location fails the till marks him «στο κατάστημα». */}
       {screen === 'no_location' && (
         <View style={styles.actions}>
           <Button
@@ -227,17 +236,32 @@ export function DutyScreen({
             )}
             variant="primaryLong"
           />
-          {canReturn && <Button {...returned} />}
         </View>
       )}
-      {(screen === 'delivering' ||
-        screen === 'on_duty' ||
-        screen === 'at_store' ||
-        screen === 'no_location') && (
+      {/* Founder, 17/12/2026: «Σταματάω» moves behind «Παύση» (red, left) so it is not pressed by
+          mistake; «Ιστορικό» (yellow, right) holds the delivered orders. */}
+      {pausable && (
         <View style={styles.actionRow}>
-          <Button {...pause} style={styles.half} />
-          <Button {...stop} style={styles.half} />
+          <Button
+            label={t('action.pause')}
+            tone="danger"
+            busy={pause.busy || stop.busy}
+            disabled={busy !== null}
+            onPress={() => setPauseOpen(true)}
+            stretch
+            style={styles.half}
+          />
+          <Button
+            label={t('action.history')}
+            variant="primary"
+            onPress={driver.showHistory}
+            stretch
+            style={styles.half}
+          />
         </View>
+      )}
+      {pausable && pauseOpen && (
+        <PauseSheet t={t} pause={pause} stop={stop} onClose={() => setPauseOpen(false)} />
       )}
     </ScreenFrame>
   );
@@ -311,7 +335,7 @@ const dutyStylesByTheme = createThemedStyles((colors) => StyleSheet.create({
     color: colors.ink,
   },
   ready: { color: colors.green },
-  warning: { color: colors.amber },
+  warning: { color: colors.attention },
   since: { marginTop: 8, color: colors.muted },
   explain: { marginTop: 10, maxWidth: 254 },
   signal: {

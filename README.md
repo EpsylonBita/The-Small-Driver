@@ -17,13 +17,20 @@ The app works only with a store that uses Smart Delivery Dispatch. To connect it
 ## What it does / Τι κάνει
 
 - **Duty:** on duty, on a break and off duty.
-- **Orders:** the orders assigned to you, with a map and a call button.
-- **New orders:** the phone rings for each new order until you accept it.
+- **Orders.** See your assigned orders with a map and a call button. After pickup, an order also appears here while the till assigns it. The amount to collect appears once the till has assigned it.
+- **New orders.** The phone rings for new assignments. With automatic dispatch, it also rings for ready orders while you’re on duty. Accept or decline the offer, then confirm pickup at the counter.
 - **Returns:** returning an order you could not deliver.
 - **Shift:** your shift, with the cash to hand in.
 - **Languages and look:** six languages (Greek, English, German, French, Italian, Albanian) and a dark theme.
 
 Your location is sent to your store only while you are on duty.
+
+- **Υπηρεσία.** Σε υπηρεσία, σε διάλειμμα ή εκτός υπηρεσίας.
+- **Παραγγελίες.** Βλέπεις τις παραγγελίες που σου έχουν ανατεθεί, με χάρτη και κουμπί κλήσης. Μετά την παραλαβή, η παραγγελία φαίνεται εδώ όσο τη γράφει το ταμείο επάνω σου. Τότε εμφανίζεται το ποσό που εισπράττεις.
+- **Νέες παραγγελίες.** Το κινητό χτυπά για νέες αναθέσεις. Με την αυτόματη ανάθεση, χτυπά και για έτοιμες παραγγελίες όσο είσαι σε υπηρεσία. Αποδέχεσαι ή αρνείσαι την προσφορά και επιβεβαιώνεις την παραλαβή στον πάγκο.
+- **Επιστροφές.** Επιστρέφεις στο κατάστημα παραγγελίες που δεν μπόρεσες να παραδώσεις.
+- **Βάρδια.** Βλέπεις τη βάρδιά σου και τα μετρητά που θα παραδώσεις.
+- **Γλώσσες και εμφάνιση.** Έξι γλώσσες και σκοτεινό θέμα.
 
 Η θέση σας στέλνεται στο κατάστημα μόνο όσο είστε σε υπηρεσία.
 

@@ -7,6 +7,7 @@ import {
   isToDeliver,
   orderAddress,
   paymentLabels,
+  pickedUpOffers,
   platformLabel,
   timeLabel,
 } from '../driver/orders';
@@ -23,6 +24,7 @@ export function OrdersList({
   onOpen,
   busy = null,
   onDeliver,
+  history = false,
 }: {
   snapshot: OrdersSnapshot;
   language: Language;
@@ -30,12 +32,21 @@ export function OrdersList({
   onOpen: (id: string) => void;
   busy?: MessageKey | null;
   onDeliver?: (orders: DriverOrder[]) => unknown;
+  /** «Ιστορικό»: only the delivered orders, newest first, never ticked. */
+  history?: boolean;
 }) {
   const { scheme, styles } = useTheme();
   const listStyles = listStylesByTheme[scheme];
   // Only the orders given to this driver. An order a platform's own courier
   // carries is left out without a word (founder, 26/11/2026).
-  const { orders, status } = snapshot;
+  // The main screen keeps only what he still has to deal with; delivered orders live in
+  // «Ιστορικό», so the two never mix (founder, 17/12/2026).
+  const { status } = snapshot;
+  const assigned = history
+    ? snapshot.orders.filter(isDelivered).sort((a, b) => deliveredSince(b) - deliveredSince(a))
+    : snapshot.orders.filter(order => !isDelivered(order));
+  const pickups = history ? [] : pickedUpOffers(snapshot);
+  const orders = [...assigned, ...pickups];
   const failed = status === 'failed';
   const staleTime =
     status === 'stale' ? timeLabel(snapshot.loaded_at_ms) : null;
@@ -43,7 +54,7 @@ export function OrdersList({
   // «Παραδόθηκαν» once (founder, 06/12/2026). No extra button in the list. Any order the order
   // screen can mark delivered can be ticked.
   const [ticked, setTicked] = useState<ReadonlySet<string> | null>(null);
-  const chosen = ticked ? orders.filter(order => ticked.has(order.id) && isToDeliver(order)) : [];
+  const chosen = ticked ? assigned.filter(order => ticked.has(order.id) && isToDeliver(order)) : [];
   const ticking = chosen.length > 0;
 
   useEffect(() => {
@@ -79,7 +90,7 @@ export function OrdersList({
     setTicked(new Set([id]));
   };
 
-  if (!orders.length && !failed && !staleTime) {
+  if (!orders.length && !failed && !staleTime && !history) {
     return null;
   }
 
@@ -87,24 +98,27 @@ export function OrdersList({
     <View>
       <View style={styles.headingRow}>
         <Text accessibilityRole="header" style={styles.subhead}>
-          {t('orders.title')}
+          {t(history ? 'shift.delivered' : 'orders.title')}
         </Text>
         {!!orders.length && (
           <Text style={[styles.subhead, styles.numbers]}>
-            {ticking
+            {history
+              ? orders.length
+              : ticking
               ? chosen.length === 1
                 ? t('orders.tickedOne')
                 : t('orders.ticked', { n: chosen.length })
               : t('orders.toDeliver', {
-                  n: orders.filter(isToDeliver).length,
+                  n: assigned.filter(isToDeliver).length + pickups.length,
                 })}
           </Text>
         )}
       </View>
       <View style={styles.panel}>
         {orders.map((order, index) => {
-          const delivered = isDelivered(order);
-          const returning = isReturning(order);
+          const pickup = 'stage' in order;
+          const delivered = !pickup && isDelivered(order);
+          const returning = !pickup && isReturning(order);
           const meta = [
             order.number && '#' + order.number,
             platformLabel(order.platform),
@@ -112,11 +126,11 @@ export function OrdersList({
             .filter(Boolean)
             .join(' · ');
           const title = orderAddress(order, t);
-          const awaiting = !delivered && !returning && order.awaiting_acceptance;
-          const payment = delivered || returning || awaiting
+          const awaiting = !pickup && !delivered && !returning && order.awaiting_acceptance;
+          const payment = pickup || returning || awaiting
             ? []
             : paymentLabels(order.payment, language, t);
-          const deliveredLabel = delivered
+          const deliveredLabel = !pickup && delivered
             ? t('order.delivered', { time: deliveredTime(order) })
             : null;
           const rowStyle = [
@@ -130,7 +144,7 @@ export function OrdersList({
               <Text
                 style={[
                   listStyles.address,
-                  (returning || delivered) && listStyles.addressMuted,
+                  returning && listStyles.addressMuted,
                 ]}
               >
                 {title}
@@ -139,14 +153,21 @@ export function OrdersList({
                 {!!meta && (
                   <Text style={[styles.meta, styles.numbers]}>{meta}</Text>
                 )}
-                {returning ? (
+                {pickup ? (
+                  <Text style={styles.meta}>{t('offer.writing')}</Text>
+                ) : returning ? (
                   <Text style={[styles.meta, styles.warning]}>
                     {t('return.returning')}
                   </Text>
                 ) : delivered ? (
-                  <Text style={[styles.meta, styles.numbers, styles.delivered]}>
-                    {deliveredLabel}
-                  </Text>
+                  <>
+                    <Text style={[styles.meta, styles.numbers, styles.delivered]}>
+                      {deliveredLabel}
+                    </Text>
+                    {payment.map(line => (
+                      <PaymentSummary key={line.kind} line={line} highlight={line.kind === 'cash'} />
+                    ))}
+                  </>
                 ) : awaiting ? (
                   <Text style={[styles.meta, styles.warning]}>
                     {t('alert.awaiting')}
@@ -159,7 +180,7 @@ export function OrdersList({
               </View>
             </View>
           );
-          const tickable = !!onDeliver && isToDeliver(order);
+          const tickable = !!onDeliver && !pickup && isToDeliver(order);
           const isTicked = ticking && chosen.some(item => item.id === order.id);
           return returning ? (
             <View key={order.id} style={rowStyle}>
@@ -172,6 +193,7 @@ export function OrdersList({
                 title,
                 meta,
                 deliveredLabel,
+                pickup && t('offer.writing'),
                 awaiting && t('alert.awaiting'),
                 ...payment.map(line => line.summary),
               ]
@@ -219,7 +241,7 @@ export function OrdersList({
         )}
         {!failed && !orders.length && (
           <Text style={[styles.meta, listStyles.info]}>
-            {t('orders.empty')}
+            {t(history ? 'history.empty' : 'orders.empty')}
           </Text>
         )}
         {staleTime && (
@@ -243,7 +265,7 @@ export function OrdersList({
             style={styles.half}
             onPress={() => setTicked(null)}
           />
-          {/* The ticks clear on the press; each row then shows «Παραδόθηκε» with its time. */}
+          {/* The ticks clear on the press; each delivered order then moves to «Ιστορικό». */}
           <Button
             label={
               chosen.length === 1
@@ -285,6 +307,11 @@ export function PaymentSummary({
       )}
     </Text>
   );
+}
+
+// A delivery still being sent counts as the newest.
+function deliveredSince(order: DriverOrder): number {
+  return order.delivered_pending ? Number.MAX_SAFE_INTEGER : Date.parse(order.delivered_at ?? '') || 0;
 }
 
 const listStylesByTheme = createThemedStyles((colors) => StyleSheet.create({

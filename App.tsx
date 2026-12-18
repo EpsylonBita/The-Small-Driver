@@ -18,11 +18,15 @@ export default function App() {
 }
 
 function ThemedApp() {
-  const { scheme, styles } = useTheme();
+  const { scheme, colors, styles } = useTheme();
 
   return (
     <SafeAreaView style={styles.root}>
-      <StatusBar barStyle={scheme === 'dark' ? 'light-content' : 'dark-content'} />
+      {/* Without a colour, React Native paints the bar with the one it had when the app opened. */}
+      <StatusBar
+        backgroundColor={colors.canvas}
+        barStyle={scheme === 'dark' ? 'light-content' : 'dark-content'}
+      />
       <DriverApp />
     </SafeAreaView>
   );

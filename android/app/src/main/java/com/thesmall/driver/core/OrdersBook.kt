@@ -21,6 +21,7 @@ internal class OrdersBook {
     private val acknowledgedAlerts = mutableSetOf<String>()
     private val acceptanceReloads = mutableSetOf<String>()
     private val takenBack = linkedMapOf<String, String?>()
+    private var collected = emptySet<String>()
 
     val count get() = orders.size
     val toDeliver get() = orders.count(::canDeliver)
@@ -32,8 +33,11 @@ internal class OrdersBook {
         return true
     }
 
-    fun load(list: JSONArray, revision: String, hidden: Int, open: Boolean, wallMs: Long, watchAlerts: Boolean) {
-        val incoming = if (open) list.objects().map(::parseOrder) else emptyList()
+    fun load(
+        list: JSONArray, revision: String, hidden: Int, open: Boolean, wallMs: Long,
+        watchAlerts: Boolean, collected: Set<String> = emptySet(),
+    ) {
+        val incoming = if (open) list.objects().map { parseOrder(it) } else emptyList()
         if (open && watchAlerts) {
             val incomingIds = incoming.mapTo(hashSetOf()) { it.stringOrNull("id") }
             for (order in orders) {
@@ -50,6 +54,7 @@ internal class OrdersBook {
         acknowledgedAlerts.clear()
         acceptanceReloads.clear()
         orders = incoming
+        this.collected = collected
         hiddenPlatformOrders = if (open) hidden else 0
         latestRevision = revision
         this.revision = revision
@@ -71,6 +76,7 @@ internal class OrdersBook {
         failed = false
         hiddenPlatformOrders = 0
         orders = emptyList()
+        collected = emptySet()
         pendingDeliveries = emptySet()
         pendingReturns = emptySet()
         pendingAccepts = emptySet()
@@ -147,17 +153,15 @@ internal class OrdersBook {
 
     private fun awaitsAcceptance(order: JSONObject) =
         order.has("accepted_at") && order.isNull("accepted_at") && canDeliver(order) &&
+            order.stringOrNull("id") !in collected &&
             !isAcceptPending(order) && order.stringOrNull("id") !in acknowledgedAlerts &&
             order.stringOrNull("id") !in acceptanceReloads
 
     private fun orderAlert(order: JSONObject): OrderAlert? {
         val id = order.stringOrNull("id") ?: return null
-        val address = order.getJSONObject("address")
         val payment = order.getJSONObject("payment")
         return OrderAlert(
-            id, order.stringOrNull("number"),
-            if (order.optBoolean("address_missing")) "" else
-                listOfNotNull(address.stringOrNull("street"), address.stringOrNull("city")).joinToString(", "),
+            id, order.stringOrNull("number"), alertAddress(order),
             payment.stringOrNull("state"), payment.optDouble("cash_amount", 0.0),
             payment.optDouble("card_amount", 0.0), payment.stringOrNull("currency"),
         )
@@ -167,7 +171,13 @@ internal class OrdersBook {
         mapNotNull { it.payload.stringOrNull("order_id") }.toSet()
 }
 
-private fun parseOrder(order: JSONObject): JSONObject = order.strings(
+internal fun alertAddress(order: JSONObject): String {
+    if (order.optBoolean("address_missing")) return ""
+    val address = order.getJSONObject("address")
+    return listOfNotNull(address.stringOrNull("street"), address.stringOrNull("city")).joinToString(", ")
+}
+
+internal fun parseOrder(order: JSONObject, includePayment: Boolean = true): JSONObject = order.strings(
     "id", "number", "platform", "assigned_at", "delivered_at", "notes", "return_state", "returned_at",
 ).apply {
     if (order.has("accepted_at")) put("accepted_at", order.stringOrNull("accepted_at").json())
@@ -175,7 +185,9 @@ private fun parseOrder(order: JSONObject): JSONObject = order.strings(
     .put("address_missing", order.optBoolean("address_missing"))
     .put("customer", (order.optJSONObject("customer") ?: JSONObject()).strings("name", "phone"))
     .put("items", JSONArray(order.optJSONArray("items").objects().map(::parseItem)))
-    .put("payment", parsePayment(order.optJSONObject("payment") ?: JSONObject()))
+    .apply {
+        if (includePayment) put("payment", parsePayment(order.optJSONObject("payment") ?: JSONObject()))
+    }
 
 private fun parseAddress(address: JSONObject): JSONObject = address.strings(
     "street", "city", "postal_code", "floor", "ringer", "notes",
@@ -207,5 +219,5 @@ private fun JSONObject.strings(vararg keys: String) = JSONObject().apply {
 
 private fun JSONObject.number(key: String) = (opt(key) as? Number)?.takeIf { it.toDouble().isFinite() }
 
-private fun JSONArray?.objects(): List<JSONObject> =
+internal fun JSONArray?.objects(): List<JSONObject> =
     if (this == null) emptyList() else (0 until length()).mapNotNull(::optJSONObject)

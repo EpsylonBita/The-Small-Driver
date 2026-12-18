@@ -17,4 +17,13 @@
     <plurals name="driver_alert_many">
         <item quantity="other">%1$d nouvelles commandes</item>
     </plurals>
+    <plurals name="driver_offer_title">
+        <item quantity="one">Une commande pour toi</item>
+        <item quantity="other">%1$d commandes pour toi</item>
+    </plurals>
+    <plurals name="driver_offer_ready">
+        <item quantity="one">Prête au magasin</item>
+        <item quantity="other">Prêtes au magasin</item>
+    </plurals>
+    <string name="driver_offer_floor">Étage : %1$s</string>
 </resources>

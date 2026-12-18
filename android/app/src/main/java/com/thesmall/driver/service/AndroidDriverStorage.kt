@@ -33,6 +33,11 @@ internal class AndroidDriverStorage(context: Context) : DriverStorage {
         return themePreferences.edit().putBoolean("full_screen_prompt_shown", true).commit()
     }
 
+    fun claimOverAppsPrompt(): Boolean {
+        if (themePreferences.getBoolean("over_apps_prompt_shown", false)) return false
+        return themePreferences.edit().putBoolean("over_apps_prompt_shown", true).commit()
+    }
+
     fun getThemePreference(): String? =
         themePreferences.getString("theme", null)?.takeIf { it == "light" || it == "dark" }
 

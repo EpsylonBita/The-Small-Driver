@@ -7,7 +7,9 @@ import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.content.ContextCompat
 import androidx.core.os.LocaleListCompat
+import androidx.core.view.WindowCompat
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
@@ -36,6 +38,7 @@ class MainActivity : ReactActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        applyWindowTheme()
         (application as MainApplication).reactHost.currentReactContext?.let {
             TheSmallDriverModule.emitLanguageChanged(it)
         }
@@ -75,6 +78,18 @@ class MainActivity : ReactActivity() {
                 WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
             if (show) window.addFlags(flags) else window.clearFlags(flags)
         }
+    }
+
+    /**
+     * The theme styles the window only when it opens, but the driver can switch theme while it is
+     * open. The status bar is App.tsx's.
+     */
+    @Suppress("DEPRECATION")
+    private fun applyWindowTheme() {
+        window.setBackgroundDrawableResource(R.color.driver_window_background)
+        window.navigationBarColor = ContextCompat.getColor(this, R.color.driver_navigation_bar)
+        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars =
+            resources.getBoolean(R.bool.driver_light_system_bars)
     }
 
     private fun captureOrderAlert(intent: Intent?) {

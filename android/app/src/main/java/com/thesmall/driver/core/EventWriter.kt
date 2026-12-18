@@ -20,7 +20,8 @@ internal class EventWriter(
         userAction: Boolean = kind.userAction,
     ): QueuedEvent {
         val occurredAtMs = when (kind) {
-            EventKind.ORDER_ACCEPTED, EventKind.ORDER_DELIVERED, EventKind.ORDER_RETURNED -> clock.wallMs()
+            EventKind.ORDER_ACCEPTED, EventKind.ORDER_DELIVERED, EventKind.ORDER_RETURNED,
+            EventKind.OFFER_ACCEPTED, EventKind.OFFER_DECLINED, EventKind.ORDER_PICKED_UP -> clock.wallMs()
             else -> null
         }
         val sequence = store.lastSequence() + 1

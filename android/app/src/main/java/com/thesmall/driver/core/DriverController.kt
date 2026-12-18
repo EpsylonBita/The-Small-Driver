@@ -1,5 +1,6 @@
 package com.thesmall.driver.core
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 internal data class DriverServiceState(
@@ -24,6 +25,7 @@ internal class DriverController(
     private var credential = storage.token()
     private var unpairedByStore = storage.unpairedByStore()
     private val orders = OrdersBook()
+    private var offers = OffersBook(record.offerState)
     private var handin: JSONObject? = null
     private var ordersLoadAt: Long? = null
     private var ordersBackoffMs = 2_000L
@@ -49,12 +51,14 @@ internal class DriverController(
         if (credential == null) {
             if (record.pairing != null) storage.clear(unpairedByStore)
             record = DriverRecord()
+            offers = OffersBook(record.offerState)
             queue.clear()
         } else {
             // A duty-on press must finish in its originating foreground session.
             queue.removePending(EventKind.DUTY_ON)
+            updatePendingOrders()
             uploadRequested = !record.blockedByStore &&
-                ORDER_ACTIONS.any { queue.first(it) != null }
+                (ORDER_ACTIONS + OFFER_ACTIONS).any { queue.first(it) != null }
         }
     }
 
@@ -88,12 +92,15 @@ internal class DriverController(
             .put("service_running", serviceRunning)
             .put("service_wanted", serviceWanted)
             .put("orders_revision", orders.latestRevision.json())
-            .put("orders_version", orders.version)
-            .put("orders_count", orders.count)
-            .put("orders_to_deliver", orders.toDeliver)
+            .put("orders_version", orders.version + offers.version)
+            .put("orders_count", orders.count + pickedUpCount())
+            .put("orders_to_deliver", orders.toDeliver + pickedUpCount())
             .put("ringing_count", ringingOrders().size)
-            .put("accepts_waiting", queue.first(EventKind.ORDER_ACCEPTED) != null &&
-                (!online() || uploader.retryAt != null))
+            .put("dispatch_notices", offers.visibleNotices())
+            .put("accepts_waiting", (!online() || uploader.retryAt != null) &&
+                (queue.first(EventKind.ORDER_ACCEPTED) != null ||
+                    queue.first(EventKind.OFFER_ACCEPTED) != null ||
+                    queue.first(EventKind.OFFER_DECLINED) != null))
             .put("ring_pulse", ringPulse)
             .put("ring_open_request", ringOpenRequest)
             .put("handin", handin.json())
@@ -145,6 +152,7 @@ internal class DriverController(
         credential = token
         unpairedByStore = false
         record = paired
+        offers = OffersBook(record.offerState)
         orders.clear(resetRevision = true)
         uploader.reset()
         diagnostic(null)
@@ -195,6 +203,52 @@ internal class DriverController(
         requirePairing()
         orders.dismissTakenBack(orderId)
         return ordersSnapshot()
+    }
+
+    fun markOffers(kind: EventKind, orderIds: Collection<String>): JSONObject {
+        requirePairing()
+        require(kind in OFFER_ACTIONS)
+        if (record.shiftOpen != true) fail("NO_OPEN_SHIFT")
+        if (record.blockedByStore) fail("DISPATCH_DISABLED")
+        when (localDuty ?: record.duty) {
+            "on_duty" -> Unit
+            "on_break" -> fail("ON_BREAK")
+            else -> fail("OFF_DUTY")
+        }
+        var queued = false
+        try {
+            for (id in orderIds.distinct()) {
+                val offer = offers.actionTarget(kind, id) ?: continue
+                offers.remember(id, offer)
+                save(record)
+                append(kind, JSONObject().put("order_id", id))
+                // Founder, 17/12/2026: an offer reaches him only at the store for an order that is
+                // ready on the counter, so «Αποδοχή» is also «Παρέλαβα». The accept goes first.
+                if (kind == EventKind.OFFER_ACCEPTED) append(EventKind.ORDER_PICKED_UP, JSONObject().put("order_id", id))
+                queued = true
+            }
+        } finally {
+            if (queued) {
+                updatePendingOrders()
+                uploadRequested = true
+                onChange()
+            }
+        }
+        return ordersSnapshot()
+    }
+
+    fun acceptRingingOrders(ids: List<String>, offer: Boolean) {
+        val shown = ringingOrders().filter { it.offer == offer }.mapTo(hashSetOf()) { it.id }
+        val selected = ids.filter { it in shown }
+        if (selected.isEmpty()) return
+        if (offer) markOffers(EventKind.OFFER_ACCEPTED, selected) else markAccepted(selected)
+    }
+
+    fun dismissDispatchNotice(id: String): JSONObject {
+        requirePairing()
+        offers.dismiss(id)
+        save(record)
+        return state()
     }
 
     fun ringSounded() {
@@ -407,7 +461,11 @@ internal class DriverController(
     override fun fixAgeLimitMs(): Long = record.thresholds.optInt("max_fix_age_seconds", 30) * 1_000L
 
     override fun refused(event: QueuedEvent, code: String) {
-        if (event.userAction) save(withRefusal(record, event, code))
+        if (event.kind in OFFER_ACTIONS) {
+            offers.resolve(event, applied = false, refusal = code)
+            save(record)
+            scheduleOrdersLoad()
+        } else if (event.userAction) save(withRefusal(record, event, code))
         diagnostic(code)
     }
 
@@ -490,7 +548,9 @@ internal class DriverController(
         }
 
         val watchAlerts = alertPolicy().active
-        orders.load(list, revision, body.optInt("hidden_platform_orders"), open, clock.wallMs(), watchAlerts)
+        val collected = offers.load(body.optJSONArray("offers"), body.optJSONArray("refused_pickups"), list, open)
+        if (offers.stored().toString() != record.offerState.toString()) save(record)
+        orders.load(list, revision, body.optInt("hidden_platform_orders"), open, clock.wallMs(), watchAlerts, collected)
         updatePendingOrders()
         resetOrdersLoad()
         onChange()
@@ -520,21 +580,32 @@ internal class DriverController(
                 queue.pending(EventKind.ORDER_ACCEPTED),
             )
         }
+        offers.updatePending(OFFER_ACTIONS.flatMap { queue.pending(it) })
     }
 
-    private fun ordersSnapshot() = orders.snapshot(record.shiftOpen == true && !record.blockedByStore)
+    private fun ordersOpen() = record.shiftOpen == true && !record.blockedByStore
+
+    private fun pickedUpCount() = if (ordersOpen()) offers.pickedUpCount else 0
+
+    private fun ordersSnapshot() = orders.snapshot(ordersOpen())
+        .put("offers", if (ordersOpen()) offers.snapshot() else JSONArray())
+        .put("pending_declines", if (ordersOpen()) offers.pendingDeclines() else JSONArray())
 
     private fun alertPolicy() = OrderAlertPolicy(
         serviceRunning, credential != null, record.shiftOpen == true, record.blockedByStore, localDuty ?: record.duty,
     )
 
-    private fun ringingOrders() = alertPolicy().ringing(orders.alerts)
+    private fun ringingOrders(): List<OrderAlert> {
+        val policy = alertPolicy()
+        return policy.ringing(orders.alerts).ifEmpty { policy.ringingOffers(offers.alerts) }
+    }
 
     private fun pollInterval() = alertPolicy().profileIntervalMs(
         visible = platform.appVisible(),
-        ordersToDeliver = orders.toDeliver,
+        ordersToDeliver = orders.toDeliver + pickedUpCount(),
         ringing = ringingOrders().isNotEmpty(),
         atStore = record.availability == "at_store",
+        offerWork = offers.hasWork,
     )
 
     private fun isDue(deadline: Long?) = deadline != null && clock.elapsedMs() >= deadline
@@ -552,9 +623,14 @@ internal class DriverController(
         var updated = record.applyResponse(body)
         for ((event, decision) in decisions) {
             val refusal = decision.refusal
+            val applied = decision.applied || (decision.status == "duplicate" && refusal == null)
+            if (event.kind in OFFER_ACTIONS) {
+                offers.resolve(event, applied, refusal)
+                scheduleOrdersLoad()
+                continue
+            }
             if (event.kind in ORDER_ACTIONS) {
                 val id = event.payload.stringOrNull("order_id") ?: continue
-                val applied = decision.applied || (decision.status == "duplicate" && refusal == null)
                 if (applied) orders.resolveAlert(id, applied = true)
                 if (event.kind == EventKind.ORDER_ACCEPTED) {
                     if (refusal in ORDER_RELOAD_REFUSALS) {
@@ -572,6 +648,7 @@ internal class DriverController(
         if (closing) {
             orders.clear()
             resetOrdersLoad()
+            offers.load(null, null, JSONArray(), open = false)
         }
         val needsOff = closed && (record.shiftOpen != false || serviceWanted || updated.duty != "off_duty") &&
             queue.first(EventKind.DUTY_OFF) == null
@@ -617,8 +694,9 @@ internal class DriverController(
         } else value
 
     private fun save(value: DriverRecord) {
-        storage.save(value)
-        record = value
+        val updated = value.copy(offerState = offers.stored())
+        storage.save(updated)
+        record = updated
     }
 
     private fun clearPairing(revokedByStore: Boolean = false) {
@@ -627,6 +705,7 @@ internal class DriverController(
         storage.clear(unpairedByStore)
         credential = null
         record = DriverRecord()
+        offers = OffersBook(record.offerState)
         localDuty = null
         uploader.reset()
         uploadRequested = false

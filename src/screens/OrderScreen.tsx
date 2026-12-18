@@ -10,7 +10,7 @@ import {
   paymentLabels,
 } from '../driver/orders';
 import { noticeText } from '../driver/messages';
-import type { DriverOrder, OrderItem, OrderModifier } from '../driver/types';
+import type { DriverOffer, DriverOrder, OrderItem, OrderModifier } from '../driver/types';
 import type { useDriver } from '../driver/useDriver';
 import type { Language, Translator } from '../i18n';
 import { Button, Notice, ScreenFrame } from '../ui/controls';
@@ -18,6 +18,7 @@ import { createThemedStyles, controlRadius, hairline } from '../ui/theme';
 import { useTheme } from '../ui/ThemeProvider';
 import { ReturnSheet } from './ReturnSheet';
 import { ReturnNotices } from './ReturnNotices';
+import { DispatchNotices } from './OrderAlertNotices';
 
 export function OrderScreen({
   driver,
@@ -26,7 +27,7 @@ export function OrderScreen({
   t,
 }: {
   driver: ReturnType<typeof useDriver>;
-  order: DriverOrder;
+  order: DriverOrder | DriverOffer;
   language: Language;
   t: Translator;
 }) {
@@ -35,7 +36,8 @@ export function OrderScreen({
   const { busy, error, perform } = driver;
   const [showReturnSheet, setShowReturnSheet] = useState(false);
   const offline = driver.state?.connection === 'offline';
-  const { address, customer, items, notes, payment } = order;
+  const { address, customer, items, notes } = order;
+  const pickup = 'stage' in order;
   const locality = [address.city, address.postal_code]
     .filter(Boolean)
     .join(' ');
@@ -51,9 +53,9 @@ export function OrderScreen({
   const map = mapLink(address);
   const call = callLink(customer.phone);
   const pieces = items.reduce((sum, item) => sum + item.quantity, 0);
-  const delivered = isDelivered(order);
-  const returning = isReturning(order);
-  const canReturn = isToDeliver(order);
+  const delivered = !pickup && isDelivered(order);
+  const returning = !pickup && isReturning(order);
+  const canReturn = !pickup && isToDeliver(order);
 
   return (
     <ScreenFrame order>
@@ -83,6 +85,7 @@ export function OrderScreen({
         <Notice>{noticeText(t, error)}</Notice>
       )}
       <ReturnNotices driver={driver} t={t} />
+      <DispatchNotices driver={driver} t={t} />
       {!!note && <Text style={orderStyles.note}>{note}</Text>}
 
       {map && (
@@ -133,38 +136,40 @@ export function OrderScreen({
             {t('order.items')}
           </Text>
           <Text style={[styles.subhead, styles.numbers]}>
-            {t('order.pieces', { n: pieces })}
+            {pieces === 1 ? t('alert.onePiece') : t('order.pieces', { n: pieces })}
           </Text>
         </View>
         {items.map((item, index) => (
           <Item key={index} item={item} t={t} />
         ))}
         <View style={orderStyles.payments}>
-          {paymentLabels(payment, language, t).map(line => (
-            <View key={line.kind} style={orderStyles.pay}>
-              <Text
-                style={[styles.body, styles.strong, orderStyles.paymentLabel]}
-              >
-                {line.title}
-              </Text>
-              {line.amount && (
-                <Text
-                  style={[
-                    line.kind === 'tip' ? [styles.body, styles.strong] : styles.money,
-                    styles.numbers,
-                    orderStyles.amount,
-                  ]}
-                >
-                  {line.amount}
+          {pickup ? (
+            <Text style={styles.body}>{t('offer.writing')}</Text>
+          ) : (
+            paymentLabels(order.payment, language, t).map(line => (
+              <View key={line.kind} style={orderStyles.pay}>
+                <Text style={[styles.body, styles.strong, orderStyles.paymentLabel]}>
+                  {line.title}
                 </Text>
-              )}
-            </View>
-          ))}
+                {line.amount && (
+                  <Text
+                    style={[
+                      line.kind === 'tip' ? [styles.body, styles.strong] : styles.money,
+                      styles.numbers,
+                      orderStyles.amount,
+                    ]}
+                  >
+                    {line.amount}
+                  </Text>
+                )}
+              </View>
+            ))
+          )}
         </View>
       </View>
 
       <View style={styles.grow} />
-      {returning ? (
+      {!pickup && (returning ? (
         <Text style={[styles.body, styles.warning, orderStyles.delivered]}>
           {t('return.returning')}
         </Text>
@@ -201,7 +206,7 @@ export function OrderScreen({
             }}
           />
         </View>
-      )}
+      ))}
       {showReturnSheet && canReturn && (
         <ReturnSheet
           number={order.number}
@@ -260,7 +265,7 @@ function Item({ item, t }: { item: OrderItem; t: Translator }) {
   );
 }
 
-const orderStylesByTheme = createThemedStyles((colors) => StyleSheet.create({
+const orderStylesByTheme = createThemedStyles((colors, dark) => StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -279,6 +284,7 @@ const orderStylesByTheme = createThemedStyles((colors) => StyleSheet.create({
   address: { gap: 4 },
   note: {
     backgroundColor: colors.warnTint,
+    ...(dark ? { borderWidth: 1, borderColor: colors.yellow } : null),
     paddingVertical: 10,
     paddingHorizontal: 12,
     borderRadius: controlRadius,

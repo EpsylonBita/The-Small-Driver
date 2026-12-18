@@ -29,6 +29,7 @@ export interface DriverState {
   ring_pulse?: number;
   ring_open_request?: number;
   accepts_waiting?: boolean;
+  dispatch_notices?: DispatchNotice[];
   handin: DriverHandin | null;
   unpaired_by_store: boolean;
   /** Wall clock of the break's start, known only while this run of the app saw it start. */
@@ -107,6 +108,21 @@ export interface DriverOrder {
   payment: OrderPayment;
 }
 
+export interface DriverOffer extends Pick<
+  DriverOrder, 'id' | 'number' | 'platform' | 'address' | 'address_missing' | 'customer' | 'notes' | 'items'
+> {
+  stage: 'offered' | 'accepted' | 'picked_up';
+  accept_pending: boolean;
+  pickup_pending: boolean;
+}
+
+export interface DispatchNotice {
+  id: string;
+  kind: 'offer_gone' | 'offer_refused' | 'pickup_refused';
+  number: string | null;
+  reason_code: string | null;
+}
+
 export interface OrdersSnapshot {
   status: 'never_loaded' | 'loaded' | 'stale' | 'failed';
   loaded_at_ms: number | null;
@@ -114,5 +130,7 @@ export interface OrdersSnapshot {
   shift_open: boolean;
   hidden_platform_orders: number;
   taken_back?: { id: string; number: string | null }[];
+  offers?: DriverOffer[];
+  pending_declines?: { id: string; number: string | null }[];
   orders: DriverOrder[];
 }

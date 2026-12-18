@@ -1,4 +1,5 @@
 import type { MessageKey, Translator } from '../i18n';
+import type { DispatchNotice } from './types';
 
 export interface NoticeMessage {
   key: MessageKey;
@@ -20,8 +21,13 @@ export function messageForCode(
       return 'msg.locationOff';
     case 'ON_BREAK':
       return 'msg.onBreak';
+    case 'OFF_DUTY':
+      return 'offer.reasonOffDuty';
     case 'STALE_FIX':
       return 'msg.returnLate';
+    // «Επέστρεψα» while his phone's position is away from the store (founder, 17/12/2026).
+    case 'OUTSIDE_STORE_ZONE':
+      return 'msg.notAtStore';
     // Online but no answer in time (phone trial 03/12): say the store did not answer.
     case 'NO_RESPONSE':
       return 'msg.noResponse';
@@ -76,4 +82,22 @@ export function noticeText(t: Translator, message: NoticeMessage): string {
     return t('msg.orderGoneUnknown');
   }
   return t(message.key, message.number ? { number: message.number } : undefined);
+}
+
+const dispatchReason = new Map<string, MessageKey>([
+  ['ALREADY_ASSIGNED', 'offer.reasonAssigned'],
+  ['ORDER_CANCELLED', 'offer.reasonCancelled'],
+  ['SHIFT_CLOSED', 'offer.reasonShiftClosed'],
+  ['NO_OPEN_SHIFT', 'offer.reasonNoShift'],
+  ['OFF_DUTY', 'offer.reasonOffDuty'],
+  ['ON_BREAK', 'offer.reasonBreak'],
+  ['ORDER_NOT_AVAILABLE', 'offer.reasonUnavailable'],
+]);
+
+export function dispatchNoticeText(t: Translator, notice: DispatchNotice): string {
+  const key = notice.kind === 'offer_gone' ? 'offer.gone' :
+    notice.kind === 'pickup_refused' ? 'offer.pickupRefused' : 'offer.actionRefused';
+  const message = t(key, { number: notice.number ?? UNKNOWN_ORDER });
+  const reason = dispatchReason.get(notice.reason_code ?? '');
+  return reason ? `${message} ${t(reason)}` : message;
 }

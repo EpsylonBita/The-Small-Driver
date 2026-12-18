@@ -8,6 +8,7 @@ import { Button, Icon, ScreenFrame, useReducedMotion } from '../ui/controls';
 import { createThemedStyles, hairline } from '../ui/theme';
 import { useTheme } from '../ui/ThemeProvider';
 import { OrderAlertNotices } from './OrderAlertNotices';
+import { OfferActions } from './OfferActions';
 import { PaymentSummary } from './OrdersList';
 import { ReturnSheet } from './ReturnSheet';
 
@@ -24,7 +25,7 @@ export function RingScreen({
 }) {
   const { scheme, styles } = useTheme();
   const ring = ringStyles[scheme];
-  const { ringingOrders: orders, busy } = driver;
+  const { ringingOrders: orders, ringingOffers: offers, busy } = driver;
   const [choosing, setChoosing] = useState(false);
   const [returnId, setReturnId] = useState<string | null>(null);
   const returning = orders.find(order => order.id === returnId);
@@ -33,13 +34,36 @@ export function RingScreen({
   const time = timeLabel(orders[0]?.assigned_at ?? null) ??
     timeLabel(driver.snapshot?.loaded_at_ms ?? null);
   const acceptLabel = multiple ? 'alert.acceptAll' : 'alert.accept';
+  const who = (
+    <View>
+      {!!state.store?.name && <Text style={styles.small}>{state.store.name}</Text>}
+      {!!name && <Text style={[styles.body, styles.strong]}>{name}</Text>}
+    </View>
+  );
+
+  if (offers.length) {
+    const single = offers.length === 1;
+    return (
+      <ScreenFrame>
+        {who}
+        <View style={ring.heading}>
+          <View style={ring.fromTill}>
+            <Bell pulse={state.ring_pulse ?? 0} />
+            <Text style={[styles.meta, ring.fromTillText]}>{t(single ? 'offer.readyOne' : 'offer.readyMany')}</Text>
+          </View>
+          <Text accessibilityRole="header" style={[styles.title, ring.title]}>
+            {single ? t('offer.one') : t('offer.many', { n: offers.length })}
+          </Text>
+        </View>
+        <OrderAlertNotices driver={driver} t={t} />
+        <OfferActions driver={driver} offers={offers} t={t} />
+      </ScreenFrame>
+    );
+  }
 
   return (
     <ScreenFrame>
-      <View>
-        {!!state.store?.name && <Text style={styles.small}>{state.store.name}</Text>}
-        {!!name && <Text style={[styles.body, styles.strong]}>{name}</Text>}
-      </View>
+      {who}
       <View style={ring.heading}>
         <View style={ring.fromTill}>
           <Bell pulse={state.ring_pulse ?? 0} />
@@ -208,6 +232,9 @@ function Bell({ pulse }: { pulse: number }) {
 const ringStyles = createThemedStyles(colors => StyleSheet.create({
   heading: { gap: 8 },
   fromTill: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  // The line takes the whole row: on his Samsung (17/12/2026) its own measured width was a few
+  // pixels short, so «κατάστημα» wrapped onto a second line that the row then cut off.
+  fromTillText: { flexGrow: 1, flexShrink: 1 },
   title: { fontSize: 28, lineHeight: 33 },
   card: { paddingVertical: 12, paddingHorizontal: 16, gap: 5 },
   divider: { borderTopWidth: hairline, borderTopColor: colors.hairline },

@@ -5,9 +5,10 @@ import {
   isDelivered,
   isToDeliver,
   paymentLabels,
+  pickedUpOffers,
   timeLabel,
 } from '../driver/orders';
-import type { DriverHandin, DriverOrder } from '../driver/types';
+import type { DriverHandin, DriverOffer, DriverOrder } from '../driver/types';
 import type { useDriver } from '../driver/useDriver';
 import type { Language, MessageKey, Translator } from '../i18n';
 import { Button, Icon, Notice, ScreenFrame } from '../ui/controls';
@@ -15,6 +16,7 @@ import { createThemedStyles, hairline } from '../ui/theme';
 import { useTheme } from '../ui/ThemeProvider';
 import { PaymentSummary } from './OrdersList';
 import { ReturnNotices } from './ReturnNotices';
+import { DispatchNotices } from './OrderAlertNotices';
 
 export function HandinRow({
   handin,
@@ -94,9 +96,10 @@ export function ShiftScreen({
         <Notice>{t('shift.noHandin')}</Notice>
       )}
       <ReturnNotices driver={driver} t={t} />
+      <DispatchNotices driver={driver} t={t} />
       <ShiftOrders
         title={t('shift.toDeliver')}
-        orders={orders.filter(isToDeliver)}
+        orders={[...orders.filter(isToDeliver), ...pickedUpOffers(driver.snapshot)]}
         language={language}
         t={t}
       />
@@ -186,7 +189,7 @@ function ShiftOrders({
   t,
 }: {
   title: string;
-  orders: DriverOrder[];
+  orders: (DriverOrder | DriverOffer)[];
   delivered?: boolean;
   language: Language;
   t: Translator;
@@ -204,7 +207,8 @@ function ShiftOrders({
       {orders.length > 0 && (
         <View style={[styles.panel, shiftStyles.miniPanel]}>
           {orders.map((order, index) => {
-            const detail = delivered ? timeLabel(order.delivered_at) : order.address.street;
+            const pickup = 'stage' in order;
+            const detail = delivered && !pickup ? timeLabel(order.delivered_at) : order.address.street;
             const number = order.number ? `#${order.number}` : '—';
             const label = detail ? `${number} · ${detail}` : number;
             return (
@@ -220,13 +224,13 @@ function ShiftOrders({
                   {label}
                 </Text>
                 <View style={shiftStyles.payment}>
-                  {paymentLabels(order.payment, language, t).map(line => (
-                    <PaymentSummary
-                      key={line.kind}
-                      line={line}
-                      highlight={line.kind === 'cash'}
-                    />
-                  ))}
+                  {pickup ? (
+                    <Text style={styles.meta}>{t('offer.writing')}</Text>
+                  ) : (
+                    paymentLabels(order.payment, language, t).map(line => (
+                      <PaymentSummary key={line.kind} line={line} highlight={line.kind === 'cash'} />
+                    ))
+                  )}
                 </View>
               </View>
             );
